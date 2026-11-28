@@ -11,6 +11,7 @@
 #include "../../ui/input_helpers.h"
 #include "../../ui/menu.h"
 #include "../../ui/theme_widgets.h"
+#include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../load_descriptor_storage.h"
 #include "../shared/descriptor_loader.h"
@@ -502,7 +503,8 @@ static void save_descriptor_to_seedkeeper(size_t index) {
   descriptor_manager_page_hide();
   smartcard_descriptor_save_create(lv_screen_active(), seedkeeper_save_back,
                                    text, label);
-  free(text);
+  /* The save page keeps its own copy. This one holds the xpubs. */
+  SECURE_FREE_STRING(text);
 }
 #endif
 
