@@ -23,8 +23,30 @@ lv_obj_t *ui_fingerprint_create(lv_obj_t *parent, lv_color_t color) {
   char fingerprint_hex[9];
   if (!key_get_fingerprint_hex(fingerprint_hex))
     return NULL;
-  return ui_icon_text_row_create(parent, ICON_FINGERPRINT, fingerprint_hex,
-                                 color);
+
+  /* The fingerprint is how the user checks which key is loaded, so it is
+     drawn larger than the rest of the header, except on compact displays
+     whose nav bar has no room for it. The icon stays green so the row reads
+     as the key at a glance. */
+  const lv_font_t *font =
+      theme_is_compact_display() ? theme_font_small() : theme_font_medium();
+
+  lv_obj_t *row = theme_create_flex_row(parent);
+  if (!row)
+    return NULL;
+  lv_obj_set_style_pad_column(row, theme_small_padding(), 0);
+
+  lv_obj_t *icon = lv_label_create(row);
+  lv_label_set_text(icon, ICON_FINGERPRINT);
+  lv_obj_set_style_text_font(icon, font, 0);
+  lv_obj_set_style_text_color(icon, good_color(), 0);
+
+  lv_obj_t *hex = lv_label_create(row);
+  lv_label_set_text(hex, fingerprint_hex);
+  lv_obj_set_style_text_font(hex, font, 0);
+  lv_obj_set_style_text_color(hex, color, 0);
+
+  return row;
 }
 
 lv_obj_t *ui_key_info_create(lv_obj_t *parent) {
@@ -38,6 +60,10 @@ lv_obj_t *ui_key_info_create(lv_obj_t *parent) {
   // zones; wrap as a last resort if the content still doesn't fit.
   lv_obj_set_width(cont, lv_pct(100));
   lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_ROW_WRAP);
+  /* Center the row in the header, and vertically too: the fingerprint uses
+     a larger font than the testnet and battery labels beside it. */
+  lv_obj_set_flex_align(cont, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER);
 
   if (!ui_fingerprint_create(cont, highlight_color())) {
     lv_obj_del(cont);
