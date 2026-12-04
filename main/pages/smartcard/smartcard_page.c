@@ -324,7 +324,7 @@ static void start_probe(void) {
   lv_obj_clean(body);
   lv_obj_t *spinner = lv_spinner_create(body);
   theme_apply_spinner(spinner);
-  lv_obj_set_size(spinner, 48, 48);
+  lv_obj_set_size(spinner, 96, 96);
   lv_spinner_set_anim_params(spinner, 1000, 60);
   status_label = theme_create_label(body, "Talking to the reader...", true);
   report[0] = '\0';

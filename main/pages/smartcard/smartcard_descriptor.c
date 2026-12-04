@@ -97,7 +97,7 @@ static void show_loading_spinner(void) {
     return;
   loading_spinner = lv_spinner_create(screen);
   theme_apply_spinner(loading_spinner);
-  lv_obj_set_size(loading_spinner, 36, 36);
+  lv_obj_set_size(loading_spinner, 72, 72);
   lv_spinner_set_anim_params(loading_spinner, 1000, 60);
   lv_obj_add_flag(loading_spinner, LV_OBJ_FLAG_FLOATING);
   lv_obj_align(loading_spinner, LV_ALIGN_TOP_MID, 0,
@@ -747,7 +747,7 @@ static void start_job(int which, const char *status) {
     ui_show(body);
     lv_obj_t *spinner = lv_spinner_create(body);
     theme_apply_spinner(spinner);
-    lv_obj_set_size(spinner, 48, 48);
+    lv_obj_set_size(spinner, 96, 96);
     lv_spinner_set_anim_params(spinner, 1000, 60);
     theme_create_label(body, status ? status : "", true);
   }
