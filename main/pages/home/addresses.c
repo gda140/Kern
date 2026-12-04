@@ -122,6 +122,20 @@ static lv_obj_t *create_address_label(lv_obj_t *parent, const char *text,
   return label;
 }
 
+/* Color the cropped "prefix...suffix" row in 4-char blocks, like the detail
+ * view, so addresses are easier to compare. The row's children are the
+ * prefix label, then "..." and the suffix label when the address was cut. */
+static void color_address_row(lv_obj_t *row, const ui_text_fit_t *fit,
+                              size_t address_len) {
+  address_blocks_recolor(lv_obj_get_child(row, 0), fit->prefix, 0);
+  if (fit->suffix[0] == '\0')
+    return;
+  size_t suffix_len = strlen(fit->suffix);
+  if (suffix_len <= address_len)
+    address_blocks_recolor(lv_obj_get_child(row, 2), fit->suffix,
+                           address_len - suffix_len);
+}
+
 // Detail view back button callback
 static void detail_back_cb(lv_event_t *e) {
   (void)e;
@@ -328,6 +342,8 @@ static void refresh_address_list(void) {
     lv_obj_t *address_row = ui_text_fit_row_create(btn, &address_display, font,
                                                    address_w, primary_color());
     lv_obj_set_flex_grow(address_row, 1);
+    color_address_row(address_row, &address_display,
+                      strlen(s.stored_addresses[si]));
 
     lv_obj_add_event_cb(btn, address_button_cb, LV_EVENT_CLICKED,
                         (void *)(intptr_t)si);

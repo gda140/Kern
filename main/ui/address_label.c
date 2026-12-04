@@ -60,6 +60,44 @@ static bool set_blocks_text(lv_obj_t *label, const char *address,
   return true;
 }
 
+bool address_blocks_recolor(lv_obj_t *label, const char *part, size_t offset) {
+  const size_t block_size = 4;
+  if (!label || !part)
+    return false;
+
+  size_t len = strlen(part);
+  size_t blocks = len / block_size + 2;
+  size_t size = len + blocks * BLOCK_MARKUP_LEN + 1;
+  char *text = malloc(size);
+  if (!text)
+    return false;
+
+  uint32_t hex1 = color_hex(primary_color());
+  uint32_t hex2 = color_hex(highlight_color());
+  size_t written = 0;
+  text[0] = '\0';
+  for (size_t pos = 0; pos < len;) {
+    size_t abs = offset + pos;
+    size_t chunk = block_size - abs % block_size;
+    if (chunk > len - pos)
+      chunk = len - pos;
+    uint32_t color = ((abs / block_size) % 2 == 0) ? hex1 : hex2;
+    int n = snprintf(text + written, size - written, "#%06X %.*s#",
+                     (unsigned)color, (int)chunk, part + pos);
+    if (n < 0 || (size_t)n >= size - written) {
+      free(text);
+      return false;
+    }
+    written += (size_t)n;
+    pos += chunk;
+  }
+
+  lv_label_set_recolor(label, true);
+  lv_label_set_text(label, text);
+  free(text);
+  return true;
+}
+
 static void address_label_clicked_cb(lv_event_t *e) {
   lv_obj_t *label = lv_event_get_target(e);
   address_label_t *state = lv_event_get_user_data(e);
