@@ -3,6 +3,7 @@
 #if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
 
 #include "../../ui/theme.h"
+#include "../../ui/theme_widgets.h"
 
 static lv_obj_t *shown_body = NULL;
 static int shown_mark = -1;
@@ -58,7 +59,7 @@ void smartcard_slot_show(lv_obj_t *body, int mark) {
   shown_body = body;
   shown_mark = mark;
   lv_obj_clean(body);
-  lv_obj_clear_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_show(body);
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
                         LV_FLEX_ALIGN_CENTER);
   lv_obj_clear_flag(body, LV_OBJ_FLAG_SCROLLABLE);

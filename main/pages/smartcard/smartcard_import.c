@@ -157,17 +157,12 @@ static void reader_down(void) {
 }
 
 static void chrome(bool on) {
-  if (back_btn) {
-    if (on)
-      lv_obj_clear_flag(back_btn, LV_OBJ_FLAG_HIDDEN);
-    else
-      lv_obj_add_flag(back_btn, LV_OBJ_FLAG_HIDDEN);
-  }
-  if (title) {
-    if (on)
-      lv_obj_clear_flag(title, LV_OBJ_FLAG_HIDDEN);
-    else
-      lv_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
+  if (on) {
+    ui_show(back_btn);
+    ui_show(title);
+  } else {
+    ui_hide(back_btn);
+    ui_hide(title);
   }
 }
 
@@ -188,7 +183,7 @@ static void show_note(bool list_button) {
   if (secret_menu)
     ui_menu_hide(secret_menu);
   lv_obj_clean(body);
-  lv_obj_clear_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_show(body);
   const char *text = note[0] ? note : sec1210_err_str(io_err);
   if (!note[0] && io_err == SEC1210_OK)
     text = "The card did not accept the command.";
@@ -682,7 +677,7 @@ static void show_review(void) {
   if (title)
     lv_label_set_text(title, "Secret");
   lv_obj_clean(body);
-  lv_obj_clear_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_show(body);
   int written = snprintf(review, sizeof(review), "%s\n\nPassphrase:\n%s",
                          mnemonic, passphrase);
   if (written < 0 || (size_t)written >= sizeof(review)) {
@@ -779,7 +774,7 @@ static void start_job(int which, const char *status) {
     if (title)
       lv_label_set_text(title, "Import");
     lv_obj_clean(body);
-    lv_obj_clear_flag(body, LV_OBJ_FLAG_HIDDEN);
+    ui_show(body);
     lv_obj_t *spinner = lv_spinner_create(body);
     theme_apply_spinner(spinner);
     lv_obj_set_size(spinner, 48, 48);
@@ -832,7 +827,7 @@ static void show_pin(void) {
     lv_label_set_text(title, "Card PIN");
   if (secret_menu)
     ui_menu_hide(secret_menu);
-  lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(body);
   clear_pin_ui();
   pin_host = lv_obj_create(screen);
   lv_obj_remove_style_all(pin_host);
@@ -862,7 +857,7 @@ static void pick_secret(void) { ui_oneshot_start(&defer, pick_now, 0); }
 
 static void show_menu(void) {
   chrome(false);
-  lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(body);
   if (secret_menu) {
     ui_menu_destroy(secret_menu);
     secret_menu = NULL;

@@ -364,15 +364,9 @@ void smartcard_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   start_probe();
 }
 
-void smartcard_page_show(void) {
-  if (screen)
-    lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
-}
+void smartcard_page_show(void) { ui_show(screen); }
 
-void smartcard_page_hide(void) {
-  if (screen)
-    lv_obj_add_flag(screen, LV_OBJ_FLAG_HIDDEN);
-}
+void smartcard_page_hide(void) { ui_hide(screen); }
 
 void smartcard_page_destroy(void) {
   session_cleanup_unregister(smartcard_page_destroy);

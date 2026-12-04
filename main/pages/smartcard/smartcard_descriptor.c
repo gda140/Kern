@@ -140,17 +140,12 @@ static void reader_down(void) {
 }
 
 static void chrome(bool on) {
-  if (back_btn) {
-    if (on)
-      lv_obj_clear_flag(back_btn, LV_OBJ_FLAG_HIDDEN);
-    else
-      lv_obj_add_flag(back_btn, LV_OBJ_FLAG_HIDDEN);
-  }
-  if (title) {
-    if (on)
-      lv_obj_clear_flag(title, LV_OBJ_FLAG_HIDDEN);
-    else
-      lv_obj_add_flag(title, LV_OBJ_FLAG_HIDDEN);
+  if (on) {
+    ui_show(back_btn);
+    ui_show(title);
+  } else {
+    ui_hide(back_btn);
+    ui_hide(title);
   }
 }
 
@@ -170,8 +165,7 @@ static void show_slot(int mark) {
   chrome(true);
   if (title)
     lv_label_set_text(title, mode == MODE_SAVE ? "Save" : "Descriptor");
-  if (screen)
-    lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
+  ui_show(screen);
   smartcard_slot_show(body, mark);
 }
 
@@ -182,10 +176,9 @@ static void show_note(bool list_button) {
     lv_label_set_text(title, mode == MODE_SAVE ? "Save" : "Descriptor");
   if (secret_menu)
     ui_menu_hide(secret_menu);
-  if (screen)
-    lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
+  ui_show(screen);
   lv_obj_clean(body);
-  lv_obj_clear_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_show(body);
   const char *text = note[0] ? note : sec1210_err_str(io_err);
   if (!note[0] && io_err == SEC1210_OK)
     text = "The card did not accept the command.";
@@ -688,8 +681,7 @@ static void after_export(void) {
     return;
   }
   smartcard_descriptor_cb loaded = loaded_callback;
-  if (screen)
-    lv_obj_add_flag(screen, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(screen);
   if (loaded)
     loaded(descriptor);
 }
@@ -750,10 +742,9 @@ static void start_job(int which, const char *status) {
     chrome(true);
     if (title)
       lv_label_set_text(title, mode == MODE_SAVE ? "Save" : "Descriptor");
-    if (screen)
-      lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
+    ui_show(screen);
     lv_obj_clean(body);
-    lv_obj_clear_flag(body, LV_OBJ_FLAG_HIDDEN);
+    ui_show(body);
     lv_obj_t *spinner = lv_spinner_create(body);
     theme_apply_spinner(spinner);
     lv_obj_set_size(spinner, 48, 48);
@@ -814,9 +805,8 @@ static void show_pin(void) {
     lv_label_set_text(title, "Card PIN");
   if (secret_menu)
     ui_menu_hide(secret_menu);
-  if (screen)
-    lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_show(screen);
+  ui_hide(body);
   clear_pin_ui();
   pin_host = lv_obj_create(screen);
   lv_obj_remove_style_all(pin_host);
@@ -846,9 +836,8 @@ static void pick_secret(void) { ui_oneshot_start(&defer, pick_now, 0); }
 
 static void show_menu(void) {
   chrome(false);
-  if (screen)
-    lv_obj_clear_flag(screen, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_show(screen);
+  ui_hide(body);
   if (secret_menu) {
     ui_menu_destroy(secret_menu);
     secret_menu = NULL;
@@ -905,14 +894,10 @@ static void copy_label(const char *label) {
   saved_label[n] = '\0';
 }
 
-static void name_error_done(void) {
-  if (name_input.keyboard)
-    lv_obj_clear_flag(name_input.keyboard, LV_OBJ_FLAG_HIDDEN);
-}
+static void name_error_done(void) { ui_show(name_input.keyboard); }
 
 static void name_reject(const char *message) {
-  if (name_input.keyboard)
-    lv_obj_add_flag(name_input.keyboard, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(name_input.keyboard);
   dialog_show_error_timeout(message, name_error_done, 0);
 }
 
@@ -945,7 +930,7 @@ static void show_name(void) {
   chrome(true);
   if (title)
     lv_label_set_text(title, "Name");
-  lv_obj_add_flag(body, LV_OBJ_FLAG_HIDDEN);
+  ui_hide(body);
   clear_name_ui();
   name_host = lv_obj_create(screen);
   lv_obj_remove_style_all(name_host);
