@@ -193,6 +193,61 @@ void dialog_show_info(const char *title, const char *message,
   show_info_internal(title, message, "OK", 50, callback, user_data, style);
 }
 
+/* lv_line keeps a pointer to its points, so they live here. One success
+   dialog is on screen at a time. */
+static lv_point_precise_t success_check_points[3];
+
+void dialog_show_success(const char *title, const char *message,
+                         dialog_callback_t callback, void *user_data) {
+  if (!title || !message)
+    return;
+
+  lv_obj_t *root;
+  lv_obj_t *dialog = create_dialog_container(DIALOG_STYLE_FULLSCREEN, &root);
+  dialog_context_t *ctx = dialog_context_create(root);
+  if (!ctx) {
+    lv_obj_delete(root);
+    return;
+  }
+  ctx->callback.info = callback;
+  ctx->user_data = user_data;
+  lv_obj_clear_flag(dialog, LV_OBJ_FLAG_SCROLLABLE);
+
+  int32_t gap = theme_default_padding();
+  int32_t btn_h = theme_button_height();
+
+  lv_obj_t *title_label = make_message_label(dialog, title, 90);
+  lv_obj_set_style_text_color(title_label, good_color(), 0);
+  lv_obj_align(title_label, LV_ALIGN_TOP_MID, 0, gap);
+
+  /* The fonts stop at 40 px, so the check is drawn as two strokes sized to
+     the screen. */
+  int32_t size = theme_min_dim() * 2 / 5;
+  int32_t stroke = size / 9;
+  success_check_points[0] = (lv_point_precise_t){stroke, size * 52 / 100};
+  success_check_points[1] =
+      (lv_point_precise_t){size * 38 / 100, size * 85 / 100};
+  success_check_points[2] =
+      (lv_point_precise_t){size - stroke, size * 18 / 100};
+
+  lv_obj_t *check = lv_line_create(dialog);
+  lv_line_set_points(check, success_check_points, 3);
+  lv_obj_set_size(check, size, size);
+  lv_obj_set_style_line_width(check, stroke, 0);
+  lv_obj_set_style_line_color(check, good_color(), 0);
+  lv_obj_set_style_line_rounded(check, true, 0);
+  lv_obj_align(check, LV_ALIGN_CENTER, 0, -size / 4);
+
+  lv_obj_t *msg = make_message_label(dialog, message, 90);
+  lv_obj_set_style_text_color(msg, primary_color(), 0);
+  lv_obj_align_to(msg, check, LV_ALIGN_OUT_BOTTOM_MID, 0, gap);
+
+  lv_obj_t *ok_btn = theme_create_button(dialog, "OK", true);
+  lv_obj_set_size(ok_btn, LV_PCT(50), btn_h);
+  lv_obj_align(ok_btn, LV_ALIGN_BOTTOM_MID, 0, -gap);
+  lv_obj_add_event_cb(ok_btn, info_ok_cb, LV_EVENT_CLICKED, ctx);
+}
+
 void dialog_show_acknowledge(const char *title, const char *message,
                              const char *button_text,
                              dialog_callback_t callback, void *user_data,

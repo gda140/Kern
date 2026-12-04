@@ -30,6 +30,12 @@ void dialog_show_acknowledge(const char *title, const char *message,
                              dialog_callback_t callback, void *user_data,
                              dialog_style_t style);
 
+/* Fullscreen confirmation of a positive result: the title in green, a large
+   green check mark in the middle of the screen, `message` under it and an OK
+   button. */
+void dialog_show_success(const char *title, const char *message,
+                         dialog_callback_t callback, void *user_data);
+
 void dialog_show_error_timeout(const char *message,
                                dialog_simple_callback_t callback,
                                int timeout_ms);

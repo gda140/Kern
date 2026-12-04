@@ -160,8 +160,7 @@ static void perform_sweep_deferred(lv_timer_t *timer) {
     char msg[64];
     snprintf(msg, sizeof(msg), "%s #%u", match.chain ? "Change" : "Receive",
              match.index);
-    dialog_show_info("Address Verified", msg, found_info_cb, NULL,
-                     DIALOG_STYLE_FULLSCREEN);
+    dialog_show_success("Address Verified", msg, found_info_cb, NULL);
     return;
   }
 
