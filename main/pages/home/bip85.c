@@ -33,6 +33,8 @@ static ui_numeric_keypad_t *index_keypad = NULL;
 static lv_obj_t *result_header = NULL;
 static lv_obj_t *result_content = NULL;
 static lv_obj_t *load_btn = NULL;
+static lv_obj_t *words_btn = NULL;
+static bool words_shown = false;
 
 static void create_word_count_menu(void);
 static void create_result_ui(void);
@@ -65,6 +67,11 @@ static void cleanup_flow_ui(void) {
     lv_obj_del(load_btn);
     load_btn = NULL;
   }
+  if (words_btn) {
+    lv_obj_del(words_btn);
+    words_btn = NULL;
+  }
+  words_shown = false;
 }
 
 static bool derive_child_mnemonic(void) {
@@ -157,6 +164,45 @@ static void load_btn_cb(lv_event_t *e) {
   key_confirmation_page_show();
 }
 
+/* The child words stay hidden until asked for: a screen that shows them
+ * can be photographed, and the child can be loaded and backed up (to a
+ * Seedkeeper, for one) without ever being displayed. */
+static void set_words_btn_text(const char *text) {
+  lv_obj_t *label = words_btn ? lv_obj_get_child(words_btn, 0) : NULL;
+  if (label)
+    lv_label_set_text(label, text);
+}
+
+static void show_words_hidden(void) {
+  words_shown = false;
+  if (!result_content)
+    return;
+  lv_obj_clean(result_content);
+  lv_obj_t *label = theme_create_label(result_content, "Words hidden", false);
+  lv_obj_set_style_text_color(label, secondary_color(), 0);
+  set_words_btn_text("Show Words");
+}
+
+static void reveal_confirm_cb(bool confirmed, void *user_data) {
+  (void)user_data;
+  if (!confirmed || !result_content || !child_mnemonic)
+    return;
+  lv_obj_clean(result_content);
+  create_word_labels(result_content);
+  words_shown = true;
+  set_words_btn_text("Hide Words");
+}
+
+static void words_btn_cb(lv_event_t *e) {
+  (void)e;
+  if (words_shown) {
+    show_words_hidden();
+    return;
+  }
+  dialog_show_danger_confirm(DIALOG_SENSITIVE_DATA_WARNING, reveal_confirm_cb,
+                             NULL, DIALOG_STYLE_OVERLAY);
+}
+
 static void create_result_ui(void) {
   char fingerprint_hex[9];
   char fingerprint_text[32];
@@ -196,13 +242,18 @@ static void create_result_ui(void) {
                         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(result_content, theme_default_padding(), 0);
 
-  create_word_labels(result_content);
+  show_words_hidden();
 
   int32_t pad = theme_default_padding();
   load_btn = theme_create_button(bip85_screen, "Load", true);
   lv_obj_set_size(load_btn, 140, theme_min_touch_size());
   lv_obj_align(load_btn, LV_ALIGN_BOTTOM_RIGHT, -pad / 3, -pad / 3);
   lv_obj_add_event_cb(load_btn, load_btn_cb, LV_EVENT_CLICKED, NULL);
+
+  words_btn = theme_create_button(bip85_screen, "Show Words", false);
+  lv_obj_set_height(words_btn, theme_min_touch_size());
+  lv_obj_align(words_btn, LV_ALIGN_BOTTOM_LEFT, pad / 3, -pad / 3);
+  lv_obj_add_event_cb(words_btn, words_btn_cb, LV_EVENT_CLICKED, NULL);
 }
 
 static void derive_confirm_cb(bool confirmed, void *user_data) {
@@ -223,8 +274,9 @@ static void derive_confirm_cb(bool confirmed, void *user_data) {
 }
 
 static void request_derivation_confirmation(void) {
-  dialog_show_danger_confirm(DIALOG_SENSITIVE_DATA_WARNING, derive_confirm_cb,
-                             NULL, DIALOG_STYLE_OVERLAY);
+  /* Nothing secret is shown yet: the sensitive data warning guards the
+   * "Show Words" button instead. */
+  derive_confirm_cb(true, NULL);
 }
 
 static void index_submit_cb(uint32_t value, void *user_data) {
