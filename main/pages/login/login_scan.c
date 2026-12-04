@@ -3,10 +3,10 @@
 
 #include "login_scan.h"
 #include "../../core/kef.h"
+#include "../../core/payload_classify.h"
 #include "../../core/registry.h"
 #include "../../core/wallet.h"
-#include "../../qr/encoder.h"
-#include "../../qr/scanner.h"
+#include "../../qr/seedqr.h"
 #include "../../ui/dialog.h"
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
@@ -15,6 +15,7 @@
 #include "../shared/descriptor_loader.h"
 #include "../shared/kef_decrypt_page.h"
 #include "../shared/key_confirmation.h"
+#include "../shared/qr_scanner.h"
 #include <lvgl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,20 +94,10 @@ static void show_psbt_needs_key(void) {
                    unidentified_dismissed_cb, NULL, DIALOG_STYLE_OVERLAY);
 }
 
-static bool is_psbt_content(const char *content, size_t len) {
-  if (!content)
-    return false;
-  if (len >= 6 && strncmp(content, "cHNidP", 6) == 0)
-    return true;
-  if (len >= 5 && memcmp(content, "psbt\xff", 5) == 0)
-    return true;
-  return false;
-}
-
-static void wo_validation_cb(descriptor_validation_result_t result,
+static void wo_validation_cb(const descriptor_validation_outcome_t *outcome,
                              void *user_data) {
   (void)user_data;
-  if (result == VALIDATION_SUCCESS) {
+  if (outcome->result == VALIDATION_SUCCESS) {
     addresses_page_set_descriptor_only(registry_count() - 1);
     addresses_page_create(lv_screen_active(), wo_return_from_addresses_cb);
     addresses_page_show();
@@ -114,13 +105,13 @@ static void wo_validation_cb(descriptor_validation_result_t result,
   }
 
   wallet_clear_watch_only();
-  if (result == VALIDATION_PARSE_ERROR) {
+  if (outcome->result == VALIDATION_PARSE_ERROR) {
     // Not a descriptor either: fall back to showing the raw content.
     show_unidentified();
     return;
   }
-  if (result != VALIDATION_USER_DECLINED)
-    descriptor_loader_show_error(result);
+  if (outcome->result != VALIDATION_USER_DECLINED)
+    descriptor_loader_show_error(outcome);
   finish_to_login();
 }
 
@@ -165,7 +156,7 @@ static void on_scan_done(void) {
   bool has_ur = qr_scanner_get_ur_result(&ur_type, NULL, NULL);
   bool psbt_scanned =
       (has_ur && ur_type && strcmp(ur_type, "crypto-psbt") == 0) ||
-      is_psbt_content(content, len);
+      payload_looks_like_psbt((const uint8_t *)content, len);
   char *desc_candidate = descriptor_extract_from_scanner();
 
   qr_scanner_page_hide();

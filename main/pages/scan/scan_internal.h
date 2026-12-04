@@ -31,7 +31,6 @@ typedef struct {
   lv_obj_t *progress_dialog;
 
   struct wally_psbt *psbt;
-  char *signed_psbt_base64;
   bool is_testnet;
   int qr_format;
   /* Signed-PSBT export context, reset at the start of each ingest: the folder
@@ -68,7 +67,6 @@ void scan_create_review_note(lv_obj_t *parent, const char *text,
                              lv_color_t color);
 
 /* scan_psbt_review.c */
-bool scan_psbt_parse_base64(const char *base64_data);
 void scan_psbt_cleanup(void);
 bool scan_psbt_check_mismatch(void);
 void scan_psbt_resume_review(bool offer_descriptor);

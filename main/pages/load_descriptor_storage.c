@@ -46,18 +46,21 @@ static void success_callback_wrapper(void) {
     success_callback();
 }
 
-static void descriptor_validation_cb(descriptor_validation_result_t result,
-                                     void *user_data) {
-  if (result == VALIDATION_SUCCESS) {
+static void
+descriptor_validation_cb(const descriptor_validation_outcome_t *outcome,
+                         void *user_data) {
+  (void)user_data;
+  if (outcome->result == VALIDATION_SUCCESS) {
     free(pending_kef_descriptor);
     pending_kef_descriptor = NULL;
-    descriptor_loader_show_loaded_menu(success_callback_wrapper);
+    descriptor_loader_show_loaded_menu(outcome->registry_id,
+                                       success_callback_wrapper);
     return;
   }
 
   free(pending_kef_descriptor);
   pending_kef_descriptor = NULL;
-  descriptor_loader_show_error(result);
+  descriptor_loader_show_error(outcome);
   browser_show();
 }
 
@@ -345,8 +348,6 @@ void load_descriptor_storage_page_create(lv_obj_t *parent,
 }
 
 void load_descriptor_storage_page_show(void) { browser_show(); }
-
-void load_descriptor_storage_page_hide(void) { browser_hide(); }
 
 void load_descriptor_storage_page_destroy(void) {
   session_cleanup_unregister(load_descriptor_storage_page_destroy);

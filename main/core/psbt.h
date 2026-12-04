@@ -176,9 +176,6 @@ psbt_fee_is_trusted_for_signing(const struct wally_psbt *psbt,
 KERN_WARN_UNUSED_RESULT bool
 psbt_input_is_taproot(const struct wally_psbt *psbt, size_t i);
 
-// Get input value in satoshis
-uint64_t psbt_get_input_value(const struct wally_psbt *psbt, size_t index);
-
 // Sum of every output's value. False when the transaction cannot be read or
 // an amount is out of range, in which case nothing about the fee is knowable.
 KERN_WARN_UNUSED_RESULT bool
@@ -292,13 +289,12 @@ KERN_WARN_UNUSED_RESULT size_t psbt_sign(struct wally_psbt *psbt,
                                          psbt_sign_policy_t policy,
                                          psbt_sign_result_t *result);
 
-// Create a trimmed PSBT containing only signatures and minimal validation data,
-// in the version it came in
-// Returns new PSBT on success (caller must free), NULL on failure
-// Previous transactions are left out, though they are most of a PSBT's size:
-// they prove the amounts to the signer, and the coordinator that merges this
-// reply still holds the ones it sent.
-KERN_WARN_UNUSED_RESULT struct wally_psbt *
-psbt_trim(const struct wally_psbt *psbt);
+// Trim a signed PSBT in place to the transaction, its signatures and what
+// finalizing it takes, in the version it came in. It cannot fail.
+// Previous transactions are left out wherever a witness_utxo describes the
+// output spent, though they are most of a PSBT's size: they prove the amounts
+// to the signer, and the coordinator that merges this reply still holds the
+// ones it sent.
+void psbt_trim(struct wally_psbt *psbt);
 
 #endif // PSBT_H

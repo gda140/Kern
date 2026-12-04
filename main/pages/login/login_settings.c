@@ -6,8 +6,8 @@
 #include "../../ui/dropdown_page.h"
 #include "../../ui/input_helpers.h"
 #include "../../ui/menu.h"
+#include "../../ui/session.h"
 #include "../../ui/theme_widgets.h"
-#include "../../utils/session.h"
 #include "../../utils/session_cleanup.h"
 #include "../settings/firmware_update.h"
 #include "../settings/self_test_page.h"
@@ -211,15 +211,9 @@ void login_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 #endif
 }
 
-void login_settings_page_show(void) {
-  if (settings_menu)
-    ui_menu_show(settings_menu);
-}
+void login_settings_page_show(void) { ui_menu_show(settings_menu); }
 
-void login_settings_page_hide(void) {
-  if (settings_menu)
-    ui_menu_hide(settings_menu);
-}
+void login_settings_page_hide(void) { ui_menu_hide(settings_menu); }
 
 void login_settings_page_destroy(void) {
   session_cleanup_unregister(login_settings_page_destroy);

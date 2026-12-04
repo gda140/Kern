@@ -4,7 +4,7 @@
 #include "../../core/secp_hardening.h"
 #include "../../core/settings.h"
 #include "../../core/wallet.h"
-#include "../../qr/encoder.h"
+#include "../../qr/seedqr.h"
 #include "../../ui/assets/icons.h"
 #include "../../ui/dialog.h"
 #include "../../ui/oneshot.h"
@@ -125,15 +125,7 @@ void key_confirmation_page_create(lv_obj_t *parent, void (*return_cb)(void),
   create_ui(fingerprint_hex);
 }
 
-void key_confirmation_page_show(void) {
-  if (key_confirmation_screen)
-    lv_obj_clear_flag(key_confirmation_screen, LV_OBJ_FLAG_HIDDEN);
-}
-
-void key_confirmation_page_hide(void) {
-  if (key_confirmation_screen)
-    lv_obj_add_flag(key_confirmation_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void key_confirmation_page_show(void) { ui_show(key_confirmation_screen); }
 
 void key_confirmation_page_destroy(void) {
   session_cleanup_unregister(key_confirmation_page_destroy);

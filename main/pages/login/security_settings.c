@@ -5,8 +5,8 @@
 #include "../../core/settings.h"
 #include "../../ui/dropdown_page.h"
 #include "../../ui/menu.h"
+#include "../../ui/session.h"
 #include "../../ui/theme_widgets.h"
-#include "../../utils/session.h"
 #include "../../utils/session_cleanup.h"
 #include "../pin/pin_page.h"
 #include "../pin/pin_settings.h"
@@ -149,15 +149,7 @@ void security_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   rebuild_menu();
 }
 
-void security_settings_page_show(void) {
-  if (security_menu)
-    ui_menu_show(security_menu);
-}
-
-void security_settings_page_hide(void) {
-  if (security_menu)
-    ui_menu_hide(security_menu);
-}
+void security_settings_page_show(void) { ui_menu_show(security_menu); }
 
 void security_settings_page_destroy(void) {
   session_cleanup_unregister(security_settings_page_destroy);

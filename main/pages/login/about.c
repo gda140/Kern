@@ -2,8 +2,8 @@
 
 #include "about.h"
 #include "../../project.h"
-#include "../../qr/encoder.h"
 #include "../../ui/assets/kern_logo_lvgl.h"
+#include "../../ui/qr_widget.h"
 #include "../../ui/theme_widgets.h"
 #include "../../utils/session_cleanup.h"
 #include <esp_app_desc.h>
@@ -126,15 +126,9 @@ void about_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   create_return_touch_layer(about_screen);
 }
 
-void about_page_show(void) {
-  if (about_screen)
-    lv_obj_clear_flag(about_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void about_page_show(void) { ui_show(about_screen); }
 
-void about_page_hide(void) {
-  if (about_screen)
-    lv_obj_add_flag(about_screen, LV_OBJ_FLAG_HIDDEN);
-}
+void about_page_hide(void) { ui_hide(about_screen); }
 
 void about_page_destroy(void) {
   session_cleanup_unregister(about_page_destroy);

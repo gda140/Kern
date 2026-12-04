@@ -6,7 +6,7 @@
 #include "../../core/registry.h"
 #include "../../core/secp_hardening.h"
 #include "../../core/wallet.h"
-#include "../../qr/encoder.h"
+#include "../../qr/seedqr.h"
 #include "../../ui/assets/icons.h"
 #include "../../ui/dialog.h"
 #include "../../ui/theme.h"
@@ -32,16 +32,18 @@ static void descriptor_load_done_cb(void) {
     scan_ctx.return_cb();
 }
 
-static void scan_descriptor_validation_cb(descriptor_validation_result_t result,
-                                          void *user_data) {
+static void
+scan_descriptor_validation_cb(const descriptor_validation_outcome_t *outcome,
+                              void *user_data) {
   (void)user_data;
 
-  if (result == VALIDATION_SUCCESS) {
-    descriptor_loader_show_loaded_menu(descriptor_load_done_cb);
+  if (outcome->result == VALIDATION_SUCCESS) {
+    descriptor_loader_show_loaded_menu(outcome->registry_id,
+                                       descriptor_load_done_cb);
     return;
   }
 
-  descriptor_loader_show_error(result);
+  descriptor_loader_show_error(outcome);
   if (scan_ctx.return_cb)
     scan_ctx.return_cb();
 }

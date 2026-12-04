@@ -5,12 +5,15 @@
 #include "../../../ui/assets/icons.h"
 #include "../../../ui/dialog.h"
 #include "../../../ui/menu.h"
+#include "../../../ui/nav.h"
 #include "../../../ui/theme_widgets.h"
 #include "../../../utils/session_cleanup.h"
 #include "../../store_mnemonic.h"
 #include "mnemonic_qr.h"
 #include "mnemonic_words.h"
 #include <lvgl.h>
+#include <stdint.h>
+#include <string.h>
 
 /* The ESP32-P4-Pico adds a Seedkeeper next to upstream's backups. */
 #if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
@@ -18,91 +21,71 @@
 #include "../../smartcard/smartcard_save.h"
 #endif
 
-static ui_menu_t *backup_menu = NULL;
-static lv_obj_t *backup_menu_screen = NULL;
-static void (*return_callback)(void) = NULL;
+static struct {
+  ui_menu_t *menu;
+  lv_obj_t *screen;
+  void (*return_callback)(void);
+} s;
 
-/* --- Words / QR Code callbacks --- */
+/* --- Child page adapters --- */
 
-static void return_from_mnemonic_words_cb(void) {
-  mnemonic_words_page_destroy();
-  backup_menu_page_show();
+UI_NAV_SIMPLE_OPS(mnemonic_words_ops, mnemonic_words_page);
+UI_NAV_SIMPLE_OPS(mnemonic_qr_ops, mnemonic_qr_page);
+
+static void store_mnemonic_nav_create(lv_obj_t *parent, void (*return_cb)(void),
+                                      void *arg) {
+  storage_location_t loc = (storage_location_t)(uintptr_t)arg;
+  store_mnemonic_page_create(parent, return_cb, loc);
 }
+static const ui_page_ops_t store_mnemonic_ops = {
+    .create = store_mnemonic_nav_create,
+    .show = store_mnemonic_page_show,
+    .hide = store_mnemonic_page_hide,
+    .destroy = store_mnemonic_page_destroy,
+};
 
-static void return_from_mnemonic_qr_cb(void) {
-  mnemonic_qr_page_destroy();
-  backup_menu_page_show();
-}
-
-static void (*pending_action)(void) = NULL;
-
-static void launch_words(void) {
-  mnemonic_words_page_create(lv_screen_active(), return_from_mnemonic_words_cb);
-  mnemonic_words_page_show();
-}
-
-static void launch_qr(void) {
-  mnemonic_qr_page_create(lv_screen_active(), return_from_mnemonic_qr_cb);
-  mnemonic_qr_page_show();
-}
+/* --- Menu callbacks --- */
 
 static void danger_confirm_cb(bool confirmed, void *user_data) {
-  (void)user_data;
-  if (!confirmed)
+  if (!confirmed || !user_data)
     return;
-  backup_menu_page_hide();
-  pending_action();
+  ui_nav_push((const ui_page_ops_t *)user_data, NULL);
 }
 
-static void warn_and_launch(void (*action)(void)) {
-  pending_action = action;
+static void warn_and_push(const ui_page_ops_t *ops) {
   dialog_show_danger_confirm(DIALOG_SENSITIVE_DATA_WARNING, danger_confirm_cb,
-                             NULL, DIALOG_STYLE_OVERLAY);
+                             (void *)ops, DIALOG_STYLE_OVERLAY);
 }
 
-static void menu_words_cb(void) { warn_and_launch(launch_words); }
-
-static void menu_qr_cb(void) { warn_and_launch(launch_qr); }
+static void menu_words_cb(void) { warn_and_push(&mnemonic_words_ops); }
+static void menu_qr_cb(void) { warn_and_push(&mnemonic_qr_ops); }
 
 #ifdef BACKUP_TO_SEEDKEEPER
-static void seedkeeper_back(void) {
-  smartcard_save_destroy();
-  backup_menu_page_show();
+/* The Seedkeeper page is visible once created and has no show/hide. */
+static void smartcard_save_nav_create(lv_obj_t *parent, void (*return_cb)(void),
+                                      void *arg) {
+  (void)arg;
+  smartcard_save_create(parent, return_cb);
 }
+static const ui_page_ops_t smartcard_save_ops = {
+    .create = smartcard_save_nav_create,
+    .destroy = smartcard_save_destroy,
+};
 
-static void menu_seedkeeper_cb(void) {
-  backup_menu_page_hide();
-  smartcard_save_create(lv_screen_active(), seedkeeper_back);
-}
+static void menu_seedkeeper_cb(void) { ui_nav_push(&smartcard_save_ops, NULL); }
 #endif
 
-/* --- Save to Flash / SD callbacks --- */
-
-static void return_from_store_cb(void) {
-  store_mnemonic_page_destroy();
-  backup_menu_page_show();
-}
-
 static void menu_save_flash_cb(void) {
-  backup_menu_page_hide();
-  store_mnemonic_page_create(lv_screen_active(), return_from_store_cb,
-                             STORAGE_FLASH);
-  store_mnemonic_page_show();
+  ui_nav_push(&store_mnemonic_ops, (void *)(uintptr_t)STORAGE_FLASH);
 }
 
 static void menu_save_sd_cb(void) {
-  backup_menu_page_hide();
-  store_mnemonic_page_create(lv_screen_active(), return_from_store_cb,
-                             STORAGE_SD);
-  store_mnemonic_page_show();
+  ui_nav_push(&store_mnemonic_ops, (void *)(uintptr_t)STORAGE_SD);
 }
 
-/* --- Back --- */
-
 static void back_cb(void) {
-  if (return_callback) {
-    return_callback();
-  }
+  if (s.return_callback)
+    s.return_callback();
 }
 
 void backup_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
@@ -110,43 +93,33 @@ void backup_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   if (!parent)
     return;
 
-  return_callback = return_cb;
+  s.return_callback = return_cb;
+  s.screen = theme_create_page_container(parent);
 
-  backup_menu_screen = theme_create_page_container(parent);
-
-  backup_menu = ui_menu_create(backup_menu_screen, "Back Up", back_cb);
-  if (!backup_menu)
+  s.menu = ui_menu_create(s.screen, "Back Up", back_cb);
+  if (!s.menu)
     return;
 
-  ui_menu_add_entry_with_icon(backup_menu, LV_SYMBOL_LIST, "Words",
-                              menu_words_cb);
-  ui_menu_add_entry_with_icon(backup_menu, ICON_QR_CODE, "QR Code", menu_qr_cb);
-  ui_menu_add_entry_with_icon(backup_menu, LV_SYMBOL_DRIVE, "Save to Flash",
+  ui_menu_add_entry_with_icon(s.menu, LV_SYMBOL_LIST, "Words", menu_words_cb);
+  ui_menu_add_entry_with_icon(s.menu, ICON_QR_CODE, "QR Code", menu_qr_cb);
+  ui_menu_add_entry_with_icon(s.menu, LV_SYMBOL_DRIVE, "Save to Flash",
                               menu_save_flash_cb);
-  ui_menu_add_entry_with_icon(backup_menu, ICON_SD_CARD, "Save to SD",
+  ui_menu_add_entry_with_icon(s.menu, ICON_SD_CARD, "Save to SD",
                               menu_save_sd_cb);
 #ifdef BACKUP_TO_SEEDKEEPER
-  ui_menu_add_entry_with_icon(backup_menu, ICON_KEY, "To Seedkeeper",
+  ui_menu_add_entry_with_icon(s.menu, ICON_KEY, "To Seedkeeper",
                               menu_seedkeeper_cb);
 #endif
 }
 
 void backup_menu_page_show(void) {
-  if (backup_menu_screen) {
-    lv_obj_clear_flag(backup_menu_screen, LV_OBJ_FLAG_HIDDEN);
-  }
-  if (backup_menu) {
-    ui_menu_show(backup_menu);
-  }
+  ui_show(s.screen);
+  ui_menu_show(s.menu);
 }
 
 void backup_menu_page_hide(void) {
-  if (backup_menu_screen) {
-    lv_obj_add_flag(backup_menu_screen, LV_OBJ_FLAG_HIDDEN);
-  }
-  if (backup_menu) {
-    ui_menu_hide(backup_menu);
-  }
+  ui_hide(s.screen);
+  ui_menu_hide(s.menu);
 }
 
 void backup_menu_page_destroy(void) {
@@ -154,15 +127,9 @@ void backup_menu_page_destroy(void) {
 #ifdef BACKUP_TO_SEEDKEEPER
   smartcard_save_destroy();
 #endif
-  if (backup_menu) {
-    ui_menu_destroy(backup_menu);
-    backup_menu = NULL;
-  }
-
-  if (backup_menu_screen) {
-    lv_obj_del(backup_menu_screen);
-    backup_menu_screen = NULL;
-  }
-
-  return_callback = NULL;
+  if (s.menu)
+    ui_menu_destroy(s.menu);
+  if (s.screen)
+    lv_obj_del(s.screen);
+  memset(&s, 0, sizeof(s));
 }

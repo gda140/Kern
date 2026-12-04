@@ -1,6 +1,4 @@
 #include "descriptor_loader.h"
-#include "../../../components/cUR/src/types/bytes_type.h"
-#include "../../../components/cUR/src/types/output.h"
 #include "../../core/descriptor_text.h"
 #include "../../core/key.h"
 #include "../../core/miniscript_policy.h"
@@ -9,7 +7,6 @@
 #include "../../core/storage.h"
 #include "../../core/wallet.h"
 #include "../../qr/parser.h"
-#include "../../qr/scanner.h"
 #include "../../ui/assets/icons.h"
 #include "../../ui/dialog.h"
 #include "../../ui/input_helpers.h"
@@ -18,22 +15,27 @@
 #include "../../ui/text_fit.h"
 #include "../../ui/theme_widgets.h"
 #include "../../utils/session_cleanup.h"
+#include "qr_scanner.h"
+#include "types/bytes_type.h"
+#include "types/output.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-bool descriptor_loader_show_error(descriptor_validation_result_t result) {
-  switch (result) {
+bool descriptor_loader_show_error(
+    const descriptor_validation_outcome_t *outcome) {
+  if (!outcome)
+    return false;
+  switch (outcome->result) {
   case VALIDATION_SUCCESS:
   case VALIDATION_USER_DECLINED:
     return false;
 
   case VALIDATION_DUPLICATE: {
-    char existing_id[REGISTRY_ID_MAX_LEN];
     char msg[96];
-    if (descriptor_validator_get_duplicate_id(existing_id, sizeof(existing_id)))
+    if (outcome->registry_id[0] != '\0')
       snprintf(msg, sizeof(msg), "Descriptor already loaded as '%s'",
-               existing_id);
+               outcome->registry_id);
     else
       snprintf(msg, sizeof(msg), "Descriptor already loaded");
     dialog_show_error_timeout(msg, NULL, 2500);
@@ -196,14 +198,6 @@ static void prompt_descriptor_name(storage_location_t loc, const char *prefill,
     lv_textarea_set_text(ctx->input.textarea, prefill);
 }
 
-static void descriptor_id_loc_wrapper(void (*proceed)(const char *id,
-                                                      storage_location_t loc,
-                                                      void *user_data),
-                                      void *user_data) {
-  (void)user_data;
-  prompt_descriptor_name(STORAGE_FLASH, NULL, proceed);
-}
-
 /* ---------- Post-load chooser: session only, or register ---------- */
 
 static ui_menu_t *loaded_menu = NULL;
@@ -271,14 +265,15 @@ static void loaded_register(void) {
                          loaded_register_named_cb);
 }
 
-void descriptor_loader_show_loaded_menu(void (*done_cb)(void)) {
+void descriptor_loader_show_loaded_menu(const char *session_id,
+                                        void (*done_cb)(void)) {
   loaded_destroy_menu();
   loaded_done_cb = done_cb;
-  if (!descriptor_validator_get_loaded_id(loaded_session_id,
-                                          sizeof(loaded_session_id))) {
+  if (!session_id || session_id[0] == '\0') {
     loaded_finish();
     return;
   }
+  snprintf(loaded_session_id, sizeof(loaded_session_id), "%s", session_id);
   loaded_menu = ui_menu_create(lv_screen_active(), "Descriptor Loaded",
                                loaded_session_only_cb);
   if (!loaded_menu) {
@@ -681,8 +676,7 @@ void descriptor_loader_process_scanner(validation_complete_cb validation_cb,
     session_cleanup_register(descriptor_validation_cancel);
     descriptor_validate_and_load(unambiguous ? unambiguous : to_process,
                                  validation_cb, descriptor_confirm_wrapper,
-                                 descriptor_info_confirm_wrapper,
-                                 descriptor_id_loc_wrapper, user_data);
+                                 descriptor_info_confirm_wrapper, user_data);
     free(unambiguous);
     free(converted);
     free(descriptor_str);
@@ -698,8 +692,11 @@ void descriptor_loader_process_string(const char *descriptor_str,
                                       validation_complete_cb validation_cb,
                                       void *user_data) {
   if (!descriptor_str) {
-    if (validation_cb)
-      validation_cb(VALIDATION_PARSE_ERROR, user_data);
+    if (validation_cb) {
+      descriptor_validation_outcome_t outcome = {.result =
+                                                     VALIDATION_PARSE_ERROR};
+      validation_cb(&outcome, user_data);
+    }
     return;
   }
 
@@ -709,8 +706,7 @@ void descriptor_loader_process_string(const char *descriptor_str,
   session_cleanup_register(descriptor_validation_cancel);
   descriptor_validate_and_load(unambiguous ? unambiguous : to_process,
                                validation_cb, descriptor_confirm_wrapper,
-                               descriptor_info_confirm_wrapper,
-                               descriptor_id_loc_wrapper, user_data);
+                               descriptor_info_confirm_wrapper, user_data);
   free(unambiguous);
   free(converted);
 }
@@ -719,8 +715,11 @@ void descriptor_loader_process_string_watch_only(
     const char *descriptor_str, validation_complete_cb validation_cb,
     void *user_data) {
   if (!descriptor_str) {
-    if (validation_cb)
-      validation_cb(VALIDATION_PARSE_ERROR, user_data);
+    if (validation_cb) {
+      descriptor_validation_outcome_t outcome = {.result =
+                                                     VALIDATION_PARSE_ERROR};
+      validation_cb(&outcome, user_data);
+    }
     return;
   }
 
@@ -731,8 +730,11 @@ void descriptor_loader_process_string_watch_only(
 
   wallet_network_t net;
   if (!descriptor_infer_network(final, &net)) {
-    if (validation_cb)
-      validation_cb(VALIDATION_PARSE_ERROR, user_data);
+    if (validation_cb) {
+      descriptor_validation_outcome_t outcome = {.result =
+                                                     VALIDATION_PARSE_ERROR};
+      validation_cb(&outcome, user_data);
+    }
     free(unambiguous);
     free(converted);
     return;

@@ -62,6 +62,7 @@ static void return_from_entropy_from_camera_cb(void) {
 }
 
 static void return_from_manual_input_cb(void) {
+  mnemonic_editor_page_destroy();
   manual_input_page_destroy();
   new_mnemonic_menu_page_show();
 }
@@ -73,6 +74,8 @@ static void return_from_mnemonic_editor_cb(void) {
 
 static void success_from_key_confirmation_cb(void) {
   key_confirmation_page_destroy();
+  mnemonic_editor_page_destroy();
+  manual_input_page_destroy();
   new_mnemonic_menu_page_destroy();
   home_page_create(lv_screen_active());
   home_page_show();
@@ -148,15 +151,9 @@ void new_mnemonic_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   ui_menu_show(new_mnemonic_menu);
 }
 
-void new_mnemonic_menu_page_show(void) {
-  if (new_mnemonic_menu)
-    ui_menu_show(new_mnemonic_menu);
-}
+void new_mnemonic_menu_page_show(void) { ui_menu_show(new_mnemonic_menu); }
 
-void new_mnemonic_menu_page_hide(void) {
-  if (new_mnemonic_menu)
-    ui_menu_hide(new_mnemonic_menu);
-}
+void new_mnemonic_menu_page_hide(void) { ui_menu_hide(new_mnemonic_menu); }
 
 void new_mnemonic_menu_page_destroy(void) {
   session_cleanup_unregister(new_mnemonic_menu_page_destroy);
