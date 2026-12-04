@@ -338,6 +338,9 @@ static void refresh_address_list(void) {
     lv_obj_t *index_label =
         create_address_label(btn, index_text, font, LV_TEXT_ALIGN_RIGHT);
     lv_obj_set_width(index_label, index_w);
+    /* Green like the header's fingerprint icon, so the index stands apart
+       from the white and orange address blocks. */
+    lv_obj_set_style_text_color(index_label, good_color(), 0);
 
     lv_obj_t *address_row = ui_text_fit_row_create(btn, &address_display, font,
                                                    address_w, primary_color());
