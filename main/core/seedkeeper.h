@@ -3,7 +3,8 @@
  *
  * Byte layouts follow the Satochip client (pysatochip CardConnector):
  * SELECT AID "SeedKeeper", status INS 0xA7, list INS 0xA6, plain export
- * INS 0xA2, plain import INS 0xA1, reset INS 0xA5, verify PIN INS 0x42.
+ * INS 0xA2, plain import INS 0xA1, reset INS 0xA5, verify PIN INS 0x42,
+ * card status INS 0x3C, setup INS 0x2A.
  * CLA is 0xB0. This file builds and parses those messages; it does not
  * talk to the reader.
  */
@@ -35,6 +36,7 @@
 #define SEEDKEEPER_SW_PIN_FAILED 0x9C02
 #define SEEDKEEPER_SW_NOT_ALLOWED 0x9C03
 #define SEEDKEEPER_SW_NOT_SETUP 0x9C04
+#define SEEDKEEPER_SW_SETUP_DONE 0x9C07
 #define SEEDKEEPER_SW_PIN_REQUIRED 0x9C06
 #define SEEDKEEPER_SW_NOT_FOUND 0x9C08
 #define SEEDKEEPER_SW_PIN_BLOCKED 0x9C0C
@@ -65,6 +67,25 @@ typedef struct {
   char label[SEEDKEEPER_LABEL_MAX + 1];
 } seedkeeper_header_t;
 
+/* GET_STATUS (INS 0x3C), the one command a card answers in the clear. */
+typedef struct {
+  uint8_t protocol_major;
+  uint8_t protocol_minor;
+  uint8_t applet_major;
+  uint8_t applet_minor;
+  uint8_t pin_tries;
+  uint8_t puk_tries;
+  bool setup_done;
+  bool needs_secure_channel;
+} seedkeeper_card_status_t;
+
+/* SETUP gives the PIN this many tries. The PUK is random, never kept, and
+ * has one try: as in the Satochip apps, a blocked PIN means a factory reset,
+ * which erases the card's secrets. */
+#define SEEDKEEPER_SETUP_PIN_TRIES 5
+#define SEEDKEEPER_SETUP_PUK_TRIES 1
+#define SEEDKEEPER_PUK_LEN 16
+
 typedef struct {
   uint16_t nb_secrets;
   uint16_t total_memory;
@@ -76,6 +97,7 @@ typedef struct {
 /* Returns the encoded length, or 0 if `out` is too small. */
 size_t seedkeeper_apdu_select(uint8_t *out, size_t cap);
 size_t seedkeeper_apdu_status(uint8_t *out, size_t cap);
+size_t seedkeeper_apdu_card_status(uint8_t *out, size_t cap);
 size_t seedkeeper_apdu_verify_pin(const uint8_t *pin, size_t pin_len,
                                   uint8_t *out, size_t cap);
 size_t seedkeeper_apdu_list(uint8_t p2, uint8_t *out, size_t cap);
@@ -87,6 +109,20 @@ bool seedkeeper_header_parse(const uint8_t *buf, size_t len,
                              seedkeeper_header_t *out);
 bool seedkeeper_status_parse(const uint8_t *buf, size_t len,
                              seedkeeper_status_t *out);
+/* versions(4) || PIN, PUK, PIN1, PUK1 tries(4) || 2FA || seeded || setup ||
+ * secure channel, then optional bytes. */
+bool seedkeeper_card_status_parse(const uint8_t *buf, size_t len,
+                                  seedkeeper_card_status_t *out);
+
+/*
+ * SETUP (INS 0x2A), sent inside the secure session. Data:
+ * default PIN "Muscle00" (ignored by the applet) || PIN tries || PUK tries
+ * || PIN || PUK || the deprecated PIN1/PUK1, left empty || RFU(7) as the
+ * Satochip apps fill it. `pin` is 4–16 bytes, `puk` SEEDKEEPER_PUK_LEN.
+ */
+size_t seedkeeper_apdu_setup(const uint8_t *pin, size_t pin_len,
+                             const uint8_t *puk, size_t puk_len, uint8_t *out,
+                             size_t cap);
 
 /* `digest` is SHA-256(secret). The card stores the first 4 bytes. */
 bool seedkeeper_fingerprint_equal(const uint8_t expected[4],

@@ -86,7 +86,8 @@ void smartcard_flow_note_sw(char *note, size_t cap, bool *ask_pin, uint8_t sw1,
     return;
   }
   if (sw1 == 0x9C && sw2 == 0x04) {
-    snprintf(note, cap, "The card is not set up.");
+    snprintf(note, cap,
+             "The card is not set up. Set it up from the Smartcard page.");
     return;
   }
   if (extra && extra(note, cap, sw1, sw2))

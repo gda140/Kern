@@ -7,6 +7,7 @@
 #include "smartcard_page.h"
 #include "smartcard_delete.h"
 #include "smartcard_import.h"
+#include "smartcard_setup.h"
 
 #if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
 
@@ -36,6 +37,7 @@ static volatile bool done;
 static bool running;
 static char report[REPORT_LEN];
 static bool offer_import;
+static bool offer_setup;
 static bool offer_retry;
 static lv_timer_t *retry_timer = NULL;
 static int retry_countdown = 0;
@@ -70,6 +72,7 @@ static void probe(void) {
   size_t used = 0;
   report[0] = '\0';
   offer_import = false;
+  offer_setup = false;
   offer_retry = false;
 
   sec1210_err_t err = sec1210_init();
@@ -133,12 +136,34 @@ static void probe(void) {
     return;
   }
 
+  /* GET_STATUS is the one command answered in the clear, so it is the one
+   * way to see a card that still needs SETUP. */
+  apdu_len = seedkeeper_apdu_card_status(apdu, sizeof(apdu));
+  resp_len = 0;
+  err = sec1210_transmit(apdu, apdu_len, resp, sizeof(resp), &resp_len, &sw1,
+                         &sw2);
+  seedkeeper_card_status_t card_status;
+  if (err == SEC1210_OK && sw1 == 0x90 && sw2 == 0x00 &&
+      seedkeeper_card_status_parse(resp, resp_len, &card_status) &&
+      !card_status.setup_done) {
+    snprintf(line, sizeof(line), "Seedkeeper %u.%u found. Card is not set up.",
+             card_status.applet_major, card_status.applet_minor);
+    append(&used, line);
+    offer_setup = true;
+    if (sec1210_power_off() != SEC1210_OK)
+      append(&used, "Card power-off failed.");
+    sec1210_deinit();
+    done = true;
+    return;
+  }
+
   apdu_len = seedkeeper_apdu_status(apdu, sizeof(apdu));
   resp_len = 0;
   err = sec1210_transmit(apdu, apdu_len, resp, sizeof(resp), &resp_len, &sw1,
                          &sw2);
   if (err == SEC1210_OK && sw1 == 0x9C && sw2 == 0x04) {
     append(&used, "Seedkeeper found. Card is not set up.");
+    offer_setup = true;
   } else if (err == SEC1210_OK && sw1 == 0x9C && sw2 == 0x20) {
     append(&used, "Seedkeeper found. A secure session is required to import.");
     offer_import = true;
@@ -237,6 +262,23 @@ static void delete_event(lv_event_t *e) {
   ui_oneshot_start(&again, delete_now, 0);
 }
 
+static void setup_back(void) {
+  smartcard_setup_destroy();
+  smartcard_page_show();
+  start_probe();
+}
+
+static void setup_now(lv_timer_t *timer) {
+  (void)timer;
+  smartcard_page_hide();
+  smartcard_setup_create(lv_screen_active(), setup_back);
+}
+
+static void setup_event(lv_event_t *e) {
+  (void)e;
+  ui_oneshot_start(&again, setup_now, 0);
+}
+
 static lv_obj_t *forget_button = NULL;
 
 static void forget_answer(bool confirmed, void *user_data) {
@@ -271,6 +313,13 @@ static void show_report(void) {
       theme_create_label(body, report[0] ? report : "No answer.", false);
   lv_obj_set_width(status_label, LV_PCT(100));
   lv_label_set_long_mode(status_label, LV_LABEL_LONG_WRAP);
+
+  if (offer_setup) {
+    lv_obj_t *setup_button =
+        theme_create_button(body, "Set up this card", false);
+    lv_obj_set_style_margin_top(setup_button, theme_default_padding(), 0);
+    lv_obj_add_event_cb(setup_button, setup_event, LV_EVENT_CLICKED, NULL);
+  }
 
   if (offer_import) {
     lv_obj_t *import_button =
@@ -372,6 +421,7 @@ void smartcard_page_destroy(void) {
   session_cleanup_unregister(smartcard_page_destroy);
   smartcard_delete_destroy();
   smartcard_import_destroy();
+  smartcard_setup_destroy();
   ui_oneshot_cancel(&again);
   cancel_retry_timer();
   if (running) {
@@ -405,6 +455,7 @@ void smartcard_page_hide(void) {}
 void smartcard_page_destroy(void) {
   smartcard_delete_destroy();
   smartcard_import_destroy();
+  smartcard_setup_destroy();
 }
 
 #endif

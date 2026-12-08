@@ -26,6 +26,55 @@ size_t seedkeeper_apdu_status(uint8_t *out, size_t cap) {
   return put(out, cap, apdu, sizeof(apdu));
 }
 
+size_t seedkeeper_apdu_card_status(uint8_t *out, size_t cap) {
+  const uint8_t apdu[] = {0xB0, 0x3C, 0x00, 0x00};
+  return put(out, cap, apdu, sizeof(apdu));
+}
+
+size_t seedkeeper_apdu_setup(const uint8_t *pin, size_t pin_len,
+                             const uint8_t *puk, size_t puk_len, uint8_t *out,
+                             size_t cap) {
+  static const uint8_t default_pin[] = {'M', 'u', 's', 'c', 'l', 'e', '0', '0'};
+  if (!pin || pin_len < SEEDKEEPER_PIN_MIN || pin_len > SEEDKEEPER_PIN_MAX ||
+      !puk || puk_len != SEEDKEEPER_PUK_LEN || !out)
+    return 0;
+  size_t data_len =
+      1 + sizeof(default_pin) + 3 + pin_len + 1 + puk_len + 4 + 4 + 3;
+  if (cap < 5 + data_len)
+    return 0;
+  size_t at = 0;
+  out[at++] = 0xB0;
+  out[at++] = 0x2A;
+  out[at++] = 0x00;
+  out[at++] = 0x00;
+  out[at++] = (uint8_t)data_len;
+  out[at++] = sizeof(default_pin);
+  memcpy(out + at, default_pin, sizeof(default_pin));
+  at += sizeof(default_pin);
+  out[at++] = SEEDKEEPER_SETUP_PIN_TRIES;
+  out[at++] = SEEDKEEPER_SETUP_PUK_TRIES;
+  out[at++] = (uint8_t)pin_len;
+  memcpy(out + at, pin, pin_len);
+  at += pin_len;
+  out[at++] = (uint8_t)puk_len;
+  memcpy(out + at, puk, puk_len);
+  at += puk_len;
+  /* PIN1 and PUK1: tries, tries, empty PIN, empty PUK. */
+  out[at++] = 0x01;
+  out[at++] = 0x01;
+  out[at++] = 0x00;
+  out[at++] = 0x00;
+  /* secmemsize 32, memsize 0, then the three create ACLs. */
+  out[at++] = 0x00;
+  out[at++] = 0x20;
+  out[at++] = 0x00;
+  out[at++] = 0x00;
+  out[at++] = 0x01;
+  out[at++] = 0x01;
+  out[at++] = 0x01;
+  return at;
+}
+
 size_t seedkeeper_apdu_verify_pin(const uint8_t *pin, size_t pin_len,
                                   uint8_t *out, size_t cap) {
   if (!pin || pin_len < SEEDKEEPER_PIN_MIN || pin_len > SEEDKEEPER_PIN_MAX)
@@ -85,6 +134,21 @@ bool seedkeeper_status_parse(const uint8_t *buf, size_t len,
   out->free_memory = (uint16_t)((buf[4] << 8) | buf[5]);
   out->nb_logs_total = (uint16_t)((buf[6] << 8) | buf[7]);
   out->nb_logs_avail = (uint16_t)((buf[8] << 8) | buf[9]);
+  return true;
+}
+
+bool seedkeeper_card_status_parse(const uint8_t *buf, size_t len,
+                                  seedkeeper_card_status_t *out) {
+  if (!buf || !out || len < 12)
+    return false;
+  out->protocol_major = buf[0];
+  out->protocol_minor = buf[1];
+  out->applet_major = buf[2];
+  out->applet_minor = buf[3];
+  out->pin_tries = buf[4];
+  out->puk_tries = buf[5];
+  out->setup_done = buf[10] != 0;
+  out->needs_secure_channel = buf[11] != 0;
   return true;
 }
 

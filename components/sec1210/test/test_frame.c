@@ -171,6 +171,72 @@ static void test_seedkeeper(void) {
   expect("fingerprint mismatch", !seedkeeper_fingerprint_equal(fp, digest));
 }
 
+static void test_setup(void) {
+  uint8_t apdu[80];
+  size_t n = seedkeeper_apdu_card_status(apdu, sizeof(apdu));
+  const uint8_t get_status[] = {0xB0, 0x3C, 0x00, 0x00};
+  expect("card status apdu", n == 4 && memcmp(apdu, get_status, 4) == 0);
+
+  /* A new card: applet 0.2, no tries yet, setup not done, secure channel. */
+  const uint8_t fresh[] = {0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00,
+                           0x00, 0x00, 0x01, 0x00, 0x01, 0x01};
+  seedkeeper_card_status_t cs;
+  expect("card status new",
+         seedkeeper_card_status_parse(fresh, sizeof(fresh), &cs) &&
+             cs.applet_major == 0 && cs.applet_minor == 2 && !cs.setup_done &&
+             cs.needs_secure_channel && cs.pin_tries == 0);
+  const uint8_t ready[] = {0x00, 0x01, 0x00, 0x02, 0x05, 0x01,
+                           0x00, 0x00, 0x00, 0x01, 0x01, 0x01};
+  expect("card status set up",
+         seedkeeper_card_status_parse(ready, sizeof(ready), &cs) &&
+             cs.setup_done && cs.pin_tries == 5 && cs.puk_tries == 1);
+  expect("card status short", !seedkeeper_card_status_parse(ready, 11, &cs));
+
+  const uint8_t pin[] = {'1', '2', '3', '4', '5', '6'};
+  uint8_t puk[SEEDKEEPER_PUK_LEN];
+  for (size_t i = 0; i < sizeof(puk); i++)
+    puk[i] = (uint8_t)(0xA0 + i);
+  n = seedkeeper_apdu_setup(pin, sizeof(pin), puk, sizeof(puk), apdu,
+                            sizeof(apdu));
+  /* Walk the layout the applet's setup() parses. */
+  size_t at = 5;
+  bool ok = n == 5 + 46 && apdu[0] == 0xB0 && apdu[1] == 0x2A &&
+            apdu[2] == 0 && apdu[3] == 0 && apdu[4] == n - 5;
+  ok = ok && apdu[at] == 8 && memcmp(apdu + at + 1, "Muscle00", 8) == 0;
+  at += 9;
+  ok = ok && apdu[at] == SEEDKEEPER_SETUP_PIN_TRIES &&
+       apdu[at + 1] == SEEDKEEPER_SETUP_PUK_TRIES && apdu[at + 2] == 6 &&
+       memcmp(apdu + at + 3, pin, 6) == 0;
+  at += 3 + 6;
+  ok = ok && apdu[at] == SEEDKEEPER_PUK_LEN &&
+       memcmp(apdu + at + 1, puk, SEEDKEEPER_PUK_LEN) == 0;
+  at += 1 + SEEDKEEPER_PUK_LEN;
+  const uint8_t tail[] = {0x01, 0x01, 0x00, 0x00, 0x00, 0x20,
+                          0x00, 0x00, 0x01, 0x01, 0x01};
+  ok = ok && memcmp(apdu + at, tail, sizeof(tail)) == 0 &&
+       at + sizeof(tail) == n;
+  expect("setup layout", ok);
+  /* Fits one secure-channel frame. */
+  expect("setup fits session", n <= SEEDKEEPER_SC_PLAIN_MAX);
+
+  uint8_t pin16[16];
+  memset(pin16, '7', sizeof(pin16));
+  expect("setup pin 16", seedkeeper_apdu_setup(pin16, 16, puk, sizeof(puk),
+                                               apdu, sizeof(apdu)) == 61);
+  expect("setup pin too short",
+         seedkeeper_apdu_setup(pin, 3, puk, sizeof(puk), apdu, sizeof(apdu)) ==
+             0);
+  expect("setup pin too long", seedkeeper_apdu_setup(pin16, 17, puk,
+                                                     sizeof(puk), apdu,
+                                                     sizeof(apdu)) == 0);
+  expect("setup puk length",
+         seedkeeper_apdu_setup(pin, sizeof(pin), puk, 8, apdu, sizeof(apdu)) ==
+             0);
+  expect("setup small buffer",
+         seedkeeper_apdu_setup(pin, sizeof(pin), puk, sizeof(puk), apdu, 50) ==
+             0);
+}
+
 static void test_cards(void) {
   uint8_t list[SEEDKEEPER_CARDS_MAX * SEEDKEEPER_CARD_KEY_LEN];
   for (int i = 0; i < SEEDKEEPER_CARDS_MAX; i++) {
@@ -678,6 +744,7 @@ int main(void) {
   test_bad_lrc();
   test_xfr_roundtrip();
   test_seedkeeper();
+  test_setup();
   test_t1();
   test_cards();
   test_secure_channel();
