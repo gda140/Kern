@@ -391,6 +391,16 @@ seedkeeper_decode_t seedkeeper_password_decode(const uint8_t *secret,
   return SEEDKEEPER_DECODE_OK;
 }
 
+size_t seedkeeper_secret_encode_password(const uint8_t *password, size_t len,
+                                         uint8_t *out, size_t cap) {
+  if (!password || len == 0 || len > SEEDKEEPER_PASSWORD_MAX ||
+      !no_nul(password, len) || !out || cap < 1 + len)
+    return 0;
+  out[0] = (uint8_t)len;
+  memcpy(out + 1, password, len);
+  return 1 + len;
+}
+
 size_t seedkeeper_padded_secret_size(size_t secret_len) {
   size_t pad = 16 - (secret_len % 16);
   if (secret_len > SIZE_MAX - pad)

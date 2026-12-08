@@ -204,6 +204,12 @@ seedkeeper_secret_decode(uint8_t type, uint8_t subtype, const uint8_t *secret,
  * length-prefixed. `password` points into `secret`. An empty password, an
  * interior NUL, or a truncated trailer is malformed.
  */
+/* Password secret as Satochip-Utils writes it without login or URL:
+ * length || password. 1 to 255 bytes, no interior NUL. */
+#define SEEDKEEPER_PASSWORD_MAX 255
+size_t seedkeeper_secret_encode_password(const uint8_t *password, size_t len,
+                                         uint8_t *out, size_t cap);
+
 seedkeeper_decode_t seedkeeper_password_decode(const uint8_t *secret,
                                                size_t len,
                                                const uint8_t **password,

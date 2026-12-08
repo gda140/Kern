@@ -581,6 +581,37 @@ static void test_secret_import(void) {
   expect("reset secret", an == 7 && memcmp(apdu, reset, 7) == 0);
 }
 
+static void test_password_encode(void) {
+  uint8_t out[SEEDKEEPER_PASSWORD_MAX + 2];
+  const uint8_t *pw = NULL;
+  size_t pw_len = 0;
+  const char *pass = "correct horse \xc3\xa9t\xc3\xa9";
+  size_t n = strlen(pass);
+  size_t len = seedkeeper_secret_encode_password((const uint8_t *)pass, n, out,
+                                                 sizeof(out));
+  expect("password encode", len == 1 + n && out[0] == n &&
+                                memcmp(out + 1, pass, n) == 0);
+  expect("password round trip",
+         seedkeeper_password_decode(out, len, &pw, &pw_len) ==
+                 SEEDKEEPER_DECODE_OK &&
+             pw_len == n && memcmp(pw, pass, n) == 0);
+
+  uint8_t big[SEEDKEEPER_PASSWORD_MAX + 1];
+  memset(big, 'a', sizeof(big));
+  expect("password 255 bytes",
+         seedkeeper_secret_encode_password(big, 255, out, sizeof(out)) == 256);
+  expect("password 256 bytes",
+         seedkeeper_secret_encode_password(big, 256, out, sizeof(out)) == 0);
+  expect("password empty",
+         seedkeeper_secret_encode_password(big, 0, out, sizeof(out)) == 0);
+  big[3] = 0;
+  expect("password NUL",
+         seedkeeper_secret_encode_password(big, 10, out, sizeof(out)) == 0);
+  expect("password small buffer",
+         seedkeeper_secret_encode_password((const uint8_t *)pass, n, out, n) ==
+             0);
+}
+
 static void test_password_decode(void) {
   const uint8_t plain[] = {0x02, 'h', 'i'};
   const uint8_t *password = NULL;
@@ -752,6 +783,7 @@ int main(void) {
   test_secret_decode();
   test_secret_import();
   test_password_decode();
+  test_password_encode();
   test_descriptor_secret();
   printf("%d passed, %d failed\n", passed, failed);
   return failed ? 1 : 0;

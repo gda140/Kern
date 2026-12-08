@@ -18,6 +18,7 @@
 /* The ESP32-P4-Pico adds a Seedkeeper next to upstream's backups. */
 #if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
 #define BACKUP_TO_SEEDKEEPER 1
+#include "../../smartcard/smartcard_passphrase_save.h"
 #include "../../smartcard/smartcard_save.h"
 #endif
 
@@ -73,6 +74,21 @@ static const ui_page_ops_t smartcard_save_ops = {
 };
 
 static void menu_seedkeeper_cb(void) { ui_nav_push(&smartcard_save_ops, NULL); }
+
+static void smartcard_passphrase_save_nav_create(lv_obj_t *parent,
+                                                 void (*return_cb)(void),
+                                                 void *arg) {
+  (void)arg;
+  smartcard_passphrase_save_create(parent, return_cb);
+}
+static const ui_page_ops_t smartcard_passphrase_save_ops = {
+    .create = smartcard_passphrase_save_nav_create,
+    .destroy = smartcard_passphrase_save_destroy,
+};
+
+static void menu_seedkeeper_passphrase_cb(void) {
+  ui_nav_push(&smartcard_passphrase_save_ops, NULL);
+}
 #endif
 
 static void menu_save_flash_cb(void) {
@@ -109,6 +125,8 @@ void backup_menu_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 #ifdef BACKUP_TO_SEEDKEEPER
   ui_menu_add_entry_with_icon(s.menu, ICON_KEY, "To Seedkeeper",
                               menu_seedkeeper_cb);
+  ui_menu_add_entry_with_icon(s.menu, ICON_KEY, "Passphrase to Seedkeeper",
+                              menu_seedkeeper_passphrase_cb);
 #endif
 }
 
@@ -126,6 +144,7 @@ void backup_menu_page_destroy(void) {
   session_cleanup_unregister(backup_menu_page_destroy);
 #ifdef BACKUP_TO_SEEDKEEPER
   smartcard_save_destroy();
+  smartcard_passphrase_save_destroy();
 #endif
   if (s.menu)
     ui_menu_destroy(s.menu);
