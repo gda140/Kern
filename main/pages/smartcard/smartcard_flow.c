@@ -1,0 +1,196 @@
+#include "smartcard_flow.h"
+
+#if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
+
+#include "../../core/seedkeeper.h"
+#include "../../core/seedkeeper_channel.h"
+#include "../../ui/theme_widgets.h"
+#include "../../utils/secure_mem.h"
+#include "smartcard_slot.h"
+
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <stdio.h>
+#include <string.h>
+
+void smartcard_flow_spinner_show(lv_obj_t *screen, lv_obj_t **spinner) {
+  if (!screen || !spinner || *spinner)
+    return;
+  *spinner = lv_spinner_create(screen);
+  theme_apply_spinner(*spinner);
+  lv_obj_set_size(*spinner, 72, 72);
+  lv_spinner_set_anim_params(*spinner, 1000, 60);
+  lv_obj_add_flag(*spinner, LV_OBJ_FLAG_FLOATING);
+  lv_obj_align(*spinner, LV_ALIGN_TOP_MID, 0, theme_corner_button_height());
+}
+
+void smartcard_flow_spinner_hide(lv_obj_t **spinner) {
+  if (spinner && *spinner) {
+    lv_obj_del(*spinner);
+    *spinner = NULL;
+  }
+}
+
+void smartcard_flow_reader_down(bool *reader_up) {
+  seedkeeper_session_close();
+  if (!reader_up || !*reader_up)
+    return;
+  if (sec1210_power_off() != SEC1210_OK) {
+    /* Closing the UART is the useful part once power-off has failed. */
+  }
+  sec1210_deinit();
+  *reader_up = false;
+}
+
+void smartcard_flow_chrome(lv_obj_t *back_btn, lv_obj_t *title, bool on) {
+  if (on) {
+    ui_show(back_btn);
+    ui_show(title);
+  } else {
+    ui_hide(back_btn);
+    ui_hide(title);
+  }
+}
+
+bool smartcard_flow_status_ok(sec1210_err_t io_err, uint8_t sw1, uint8_t sw2) {
+  return io_err == SEC1210_OK && sw1 == 0x90 && sw2 == 0x00;
+}
+
+void smartcard_flow_note_sw(char *note, size_t cap, bool *ask_pin, uint8_t sw1,
+                            uint8_t sw2, const char *what,
+                            smartcard_sw_fn extra) {
+  int tries = 0;
+  if (ask_pin)
+    *ask_pin = false;
+  if (seedkeeper_pin_tries_left(sw1, sw2, &tries)) {
+    snprintf(note, cap, "Wrong PIN. %d %s left.", tries,
+             tries == 1 ? "try" : "tries");
+    if (ask_pin)
+      *ask_pin = true;
+    return;
+  }
+  if (sw1 == 0x9C && sw2 == 0x02) {
+    snprintf(note, cap, "Wrong PIN.");
+    if (ask_pin)
+      *ask_pin = true;
+    return;
+  }
+  if (sw1 == 0x9C && sw2 == 0x06) {
+    snprintf(note, cap, "The card still wants the PIN.");
+    if (ask_pin)
+      *ask_pin = true;
+    return;
+  }
+  if (sw1 == 0x9C && sw2 == 0x0C) {
+    snprintf(note, cap, "PIN is blocked.");
+    return;
+  }
+  if (sw1 == 0x9C && sw2 == 0x04) {
+    snprintf(note, cap, "The card is not set up.");
+    return;
+  }
+  if (extra && extra(note, cap, sw1, sw2))
+    return;
+  if (sw1 == 0x9C && sw2 >= 0x20 && sw2 <= 0x23) {
+    snprintf(note, cap, "The secure session was rejected.");
+    return;
+  }
+  snprintf(note, cap, "%s (SW %02X%02X).", what ? what : "Command failed", sw1,
+           sw2);
+}
+
+bool smartcard_flow_send(sec1210_err_t *io_err, uint8_t *sw1, uint8_t *sw2,
+                         const uint8_t *apdu, size_t apdu_len, uint8_t *resp,
+                         size_t resp_cap, size_t *resp_len) {
+  *io_err = seedkeeper_session_transmit(apdu, apdu_len, resp, resp_cap,
+                                        resp_len, sw1, sw2);
+  return smartcard_flow_status_ok(*io_err, *sw1, *sw2);
+}
+
+void smartcard_flow_open(smartcard_flow_t *flow) {
+  *flow->card_present = false;
+  *flow->io_err = sec1210_init();
+  if (*flow->io_err != SEC1210_OK)
+    return;
+  *flow->reader_up = true;
+
+  sec1210_card_t card = SEC1210_CARD_ABSENT;
+  *flow->io_err = sec1210_slot_status(&card);
+  if (*flow->io_err != SEC1210_OK)
+    return;
+  if (card == SEC1210_CARD_ABSENT) {
+    snprintf(flow->note, flow->note_cap, "No card inserted.");
+    *flow->io_err = SEC1210_ERR_CARD;
+    return;
+  }
+  *flow->card_present = true;
+
+  /* The applet sometimes fails to generate its session key. One power-cycle
+   * covers that. A status word is the card answering, so it is not retried. */
+  bool session_failed = false;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      sec1210_power_off();
+      vTaskDelay(pdMS_TO_TICKS(300));
+    }
+
+    uint8_t atr[SEC1210_MAX_ATR];
+    size_t atr_len = 0;
+    *flow->io_err = sec1210_power_on(atr, sizeof(atr), &atr_len);
+    if (*flow->io_err != SEC1210_OK)
+      continue;
+
+    uint8_t apdu[32];
+    uint8_t resp[256];
+    size_t resp_len = 0;
+    size_t apdu_len = seedkeeper_apdu_select(apdu, sizeof(apdu));
+    *flow->io_err = sec1210_transmit(apdu, apdu_len, resp, sizeof(resp),
+                                     &resp_len, flow->sw1, flow->sw2);
+    secure_memzero(resp, sizeof(resp));
+    if (*flow->io_err != SEC1210_OK)
+      continue;
+    if (!smartcard_flow_status_ok(*flow->io_err, *flow->sw1, *flow->sw2)) {
+      smartcard_flow_note_sw(flow->note, flow->note_cap, flow->ask_pin,
+                             *flow->sw1, *flow->sw2, "Select failed", NULL);
+      return;
+    }
+    *flow->io_err = seedkeeper_session_open();
+    if (*flow->io_err == SEC1210_OK) {
+      *flow->job_ok = true;
+      return;
+    }
+    session_failed = true;
+  }
+  if (session_failed && !flow->note[0])
+    snprintf(flow->note, flow->note_cap, "Could not open a secure session.");
+}
+
+void smartcard_flow_verify_pin(smartcard_flow_t *flow, uint8_t *pin,
+                               size_t *pin_len, const char *fail_what,
+                               smartcard_sw_fn extra) {
+  uint8_t apdu[5 + SEEDKEEPER_PIN_MAX];
+  uint8_t resp[64];
+  size_t resp_len = 0;
+  size_t apdu_len =
+      seedkeeper_apdu_verify_pin(pin, *pin_len, apdu, sizeof(apdu));
+  secure_memzero(pin, SEEDKEEPER_PIN_MAX);
+  *pin_len = 0;
+  if (!apdu_len) {
+    *flow->io_err = SEC1210_ERR_ARG;
+    snprintf(flow->note, flow->note_cap, "The PIN is 4 to 16 characters.");
+    return;
+  }
+  *flow->io_err = seedkeeper_session_transmit(
+      apdu, apdu_len, resp, sizeof(resp), &resp_len, flow->sw1, flow->sw2);
+  secure_memzero(apdu, sizeof(apdu));
+  secure_memzero(resp, sizeof(resp));
+  if (*flow->io_err != SEC1210_OK)
+    return;
+  if (smartcard_flow_status_ok(*flow->io_err, *flow->sw1, *flow->sw2))
+    *flow->job_ok = true;
+  else
+    smartcard_flow_note_sw(flow->note, flow->note_cap, flow->ask_pin,
+                           *flow->sw1, *flow->sw2, fail_what, extra);
+}
+
+#endif

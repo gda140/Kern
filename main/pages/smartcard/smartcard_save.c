@@ -13,6 +13,8 @@
 
 #if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
 
+#include "smartcard_flow.h"
+
 #include "../../core/key.h"
 #include "../../core/seedkeeper.h"
 #include "../../core/seedkeeper_channel.h"
@@ -45,10 +47,7 @@ static lv_obj_t *body = NULL;
 static lv_obj_t *pin_host = NULL;
 static lv_timer_t *poll_timer = NULL;
 static lv_timer_t *watch_timer = NULL;
-static lv_timer_t *retry_timer = NULL;
 static lv_obj_t *loading_spinner = NULL;
-static int retry_countdown = 0;
-static lv_obj_t *retry_label = NULL;
 static volatile bool card_present;
 static ui_oneshot_t defer;
 static ui_text_input_t pin_input;
@@ -72,70 +71,19 @@ static void stop_watch(void) {
   watch_timer = NULL;
 }
 
-static void cancel_retry_timer(void) {
-  if (retry_timer) {
-    lv_timer_del(retry_timer);
-    retry_timer = NULL;
-  }
-  retry_label = NULL;
-}
-
 static void show_loading_spinner(void) {
-  if (!screen || loading_spinner)
-    return;
-  loading_spinner = lv_spinner_create(screen);
-  theme_apply_spinner(loading_spinner);
-  lv_obj_set_size(loading_spinner, 72, 72);
-  lv_spinner_set_anim_params(loading_spinner, 1000, 60);
-  lv_obj_add_flag(loading_spinner, LV_OBJ_FLAG_FLOATING);
-  lv_obj_align(loading_spinner, LV_ALIGN_TOP_MID, 0,
-               theme_corner_button_height());
+  smartcard_flow_spinner_show(screen, &loading_spinner);
 }
 
 static void hide_loading_spinner(void) {
-  if (loading_spinner) {
-    lv_obj_del(loading_spinner);
-    loading_spinner = NULL;
-  }
+  smartcard_flow_spinner_hide(&loading_spinner);
 }
 
 static void start_job(int which, const char *status);
 
-static void retry_countdown_cb(lv_timer_t *timer) {
-  (void)timer;
-  retry_countdown--;
-  if (retry_countdown <= 0) {
-    cancel_retry_timer();
-    start_job(JOB_OPEN, "Opening a secure session...");
-    return;
-  }
-  if (retry_label) {
-    char buf[32];
-    snprintf(buf, sizeof(buf), "Retrying in %ds...", retry_countdown);
-    lv_label_set_text(retry_label, buf);
-  }
-}
+static void reader_down(void) { smartcard_flow_reader_down(&reader_up); }
 
-static void reader_down(void) {
-  seedkeeper_session_close();
-  if (!reader_up)
-    return;
-  if (sec1210_power_off() != SEC1210_OK) {
-    /* Closing the UART is the useful part once power-off has failed. */
-  }
-  sec1210_deinit();
-  reader_up = false;
-}
-
-static void chrome(bool on) {
-  if (on) {
-    ui_show(back_btn);
-    ui_show(title);
-  } else {
-    ui_hide(back_btn);
-    ui_hide(title);
-  }
-}
+static void chrome(bool on) { smartcard_flow_chrome(back_btn, title, on); }
 
 static void show_slot(int mark) {
   if (!body)
@@ -162,41 +110,7 @@ static void show_note(void) {
 }
 
 static void note_sw(const char *what) {
-  int tries = 0;
-  ask_pin = false;
-  if (seedkeeper_pin_tries_left(sw1, sw2, &tries)) {
-    snprintf(note, sizeof(note), "Wrong PIN. %d %s left.", tries,
-             tries == 1 ? "try" : "tries");
-    ask_pin = true;
-    return;
-  }
-  if (sw1 == 0x9C && sw2 == 0x02) {
-    snprintf(note, sizeof(note), "Wrong PIN.");
-    ask_pin = true;
-    return;
-  }
-  if (sw1 == 0x9C && sw2 == 0x06) {
-    snprintf(note, sizeof(note), "The card still wants the PIN.");
-    ask_pin = true;
-    return;
-  }
-  if (sw1 == 0x9C && sw2 == 0x0C) {
-    snprintf(note, sizeof(note), "PIN is blocked.");
-    return;
-  }
-  if (sw1 == 0x9C && sw2 == 0x04) {
-    snprintf(note, sizeof(note), "The card is not set up.");
-    return;
-  }
-  if (sw1 == 0x9C && sw2 >= 0x20 && sw2 <= 0x23) {
-    snprintf(note, sizeof(note), "The secure session was rejected.");
-    return;
-  }
-  snprintf(note, sizeof(note), "%s (SW %02X%02X).", what, sw1, sw2);
-}
-
-static bool status_ok(void) {
-  return io_err == SEC1210_OK && sw1 == 0x90 && sw2 == 0x00;
+  smartcard_flow_note_sw(note, sizeof(note), &ask_pin, sw1, sw2, what, NULL);
 }
 
 static bool entropy_ok(size_t n) {
@@ -205,9 +119,8 @@ static bool entropy_ok(size_t n) {
 
 static bool send_apdu(const uint8_t *apdu, size_t apdu_len, uint8_t *resp,
                       size_t resp_cap, size_t *resp_len) {
-  io_err = seedkeeper_session_transmit(apdu, apdu_len, resp, resp_cap, resp_len,
-                                       &sw1, &sw2);
-  return status_ok();
+  return smartcard_flow_send(&io_err, &sw1, &sw2, apdu, apdu_len, resp,
+                             resp_cap, resp_len);
 }
 
 static void job_check(void) {
@@ -232,85 +145,33 @@ static void job_check(void) {
 }
 
 static void job_open(void) {
-  card_present = false;
-  io_err = sec1210_init();
-  if (io_err != SEC1210_OK)
-    return;
-  reader_up = true;
-
-  sec1210_card_t card = SEC1210_CARD_ABSENT;
-  io_err = sec1210_slot_status(&card);
-  if (io_err != SEC1210_OK)
-    return;
-  if (card == SEC1210_CARD_ABSENT) {
-    snprintf(note, sizeof(note), "No card inserted.");
-    io_err = SEC1210_ERR_CARD;
-    return;
-  }
-  card_present = true;
-
-  /* The card generates a key for the session. That sometimes fails on the
-   * first try. Power-cycle and repeat. A wrong PIN is not on this path. */
-  bool session_failed = false;
-  for (int attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0)
-      vTaskDelay(pdMS_TO_TICKS(300));
-
-    uint8_t atr[SEC1210_MAX_ATR];
-    size_t atr_len = 0;
-    io_err = sec1210_power_on(atr, sizeof(atr), &atr_len);
-    if (io_err != SEC1210_OK)
-      continue;
-
-    uint8_t apdu[32];
-    uint8_t resp[64];
-    size_t resp_len = 0;
-    size_t apdu_len = seedkeeper_apdu_select(apdu, sizeof(apdu));
-    io_err = sec1210_transmit(apdu, apdu_len, resp, sizeof(resp), &resp_len,
-                              &sw1, &sw2);
-    secure_memzero(resp, sizeof(resp));
-    if (io_err != SEC1210_OK)
-      continue;
-    if (!status_ok()) {
-      note_sw("Select failed");
-      return;
-    }
-    io_err = seedkeeper_session_open();
-    if (io_err == SEC1210_OK) {
-      job_ok = true;
-      return;
-    }
-    session_failed = true;
-    sec1210_power_off();
-  }
-  if (session_failed && !note[0])
-    snprintf(note, sizeof(note), "Could not open a secure session.");
+  smartcard_flow_t flow = {
+      .io_err = &io_err,
+      .sw1 = &sw1,
+      .sw2 = &sw2,
+      .note = note,
+      .note_cap = sizeof(note),
+      .ask_pin = &ask_pin,
+      .reader_up = &reader_up,
+      .card_present = &card_present,
+      .job_ok = &job_ok,
+  };
+  smartcard_flow_open(&flow);
 }
 
 static void job_pin(void) {
-  uint8_t apdu[5 + SEEDKEEPER_PIN_MAX];
-  uint8_t resp[64];
-  size_t resp_len = 0;
-  size_t apdu_len =
-      seedkeeper_apdu_verify_pin(pin, pin_len, apdu, sizeof(apdu));
-  secure_memzero(pin, sizeof(pin));
-  pin_len = 0;
-  if (!apdu_len) {
-    io_err = SEC1210_ERR_ARG;
-    snprintf(note, sizeof(note), "The PIN is 4 to 16 characters.");
-    return;
-  }
-  io_err = seedkeeper_session_transmit(apdu, apdu_len, resp, sizeof(resp),
-                                       &resp_len, &sw1, &sw2);
-  secure_memzero(apdu, sizeof(apdu));
-  secure_memzero(resp, sizeof(resp));
-  if (io_err != SEC1210_OK)
-    return;
-  if (!status_ok()) {
-    note_sw("PIN failed");
-    return;
-  }
-  job_ok = true;
+  smartcard_flow_t flow = {
+      .io_err = &io_err,
+      .sw1 = &sw1,
+      .sw2 = &sw2,
+      .note = note,
+      .note_cap = sizeof(note),
+      .ask_pin = &ask_pin,
+      .reader_up = &reader_up,
+      .card_present = &card_present,
+      .job_ok = &job_ok,
+  };
+  smartcard_flow_verify_pin(&flow, pin, &pin_len, "PIN failed", NULL);
 }
 
 static void job_save(void) {
@@ -525,12 +386,6 @@ static void after_open(void) {
     show_note();
     stop_watch();
     reader_down();
-    if (io_err != SEC1210_OK) {
-      retry_countdown = 5;
-      retry_label = theme_create_label(body, "Retrying in 5s...", false);
-      lv_obj_set_width(retry_label, LV_PCT(100));
-      retry_timer = lv_timer_create(retry_countdown_cb, 1000, NULL);
-    }
     return;
   }
   stop_watch();
@@ -591,7 +446,6 @@ static void poll_cb(lv_timer_t *timer) {
 static void start_job(int which, const char *status) {
   if (running || !body)
     return;
-  cancel_retry_timer();
   hide_loading_spinner();
   job = which;
   if (which == JOB_OPEN) {
@@ -702,7 +556,6 @@ void smartcard_save_destroy(void) {
   session_cleanup_unregister(smartcard_save_destroy);
   smartcard_pair_cancel();
   stop_watch();
-  cancel_retry_timer();
   hide_loading_spinner();
   smartcard_slot_reset();
   ui_oneshot_cancel(&defer);

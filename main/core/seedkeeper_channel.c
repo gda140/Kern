@@ -6,11 +6,11 @@
 #include "crypto_utils.h"
 #include "seedkeeper.h"
 #include "seedkeeper_pairing.h"
+#include "seedkeeper_recover.h"
 #include "seedkeeper_sc.h"
 
 #include <mbedtls/ecp.h>
 #include <string.h>
-#include <wally_core.h>
 #include <wally_crypto.h>
 
 static seedkeeper_sc_t session;
@@ -23,40 +23,6 @@ static int session_rng(void *ctx, unsigned char *out, size_t len) {
   if (!out || len == 0)
     return -1;
   return crypto_random_bytes(out, len) == CRYPTO_OK ? 0 : -1;
-}
-
-static bool recover_peer(const uint8_t *msg, size_t msg_len, const uint8_t *sig,
-                         size_t sig_len, const uint8_t x[32], uint8_t unc[65]) {
-  uint8_t r[32], s[32], hash[32], compact[65];
-  bool found = false;
-  memset(compact, 0, sizeof(compact));
-  if (!seedkeeper_sc_der_rs(sig, sig_len, r, s) ||
-      wally_sha256(msg, msg_len, hash, sizeof(hash)) != WALLY_OK)
-    goto out;
-  memcpy(compact + 1, r, 32);
-  memcpy(compact + 33, s, 32);
-  for (int rec = 0; rec < 4; rec++) {
-    uint8_t compressed[EC_PUBLIC_KEY_LEN];
-    compact[0] = (uint8_t)(27 + rec);
-    if (wally_ec_sig_to_public_key(hash, 32, compact, sizeof(compact),
-                                   compressed, sizeof(compressed)) != WALLY_OK)
-      continue;
-    if (memcmp(compressed + 1, x, 32) != 0) {
-      secure_memzero(compressed, sizeof(compressed));
-      continue;
-    }
-    found = wally_ec_public_key_decompress(compressed, sizeof(compressed), unc,
-                                           EC_PUBLIC_KEY_UNCOMPRESSED_LEN) ==
-            WALLY_OK;
-    secure_memzero(compressed, sizeof(compressed));
-    break;
-  }
-out:
-  secure_memzero(r, sizeof(r));
-  secure_memzero(s, sizeof(s));
-  secure_memzero(hash, sizeof(hash));
-  secure_memzero(compact, sizeof(compact));
-  return found;
 }
 
 void seedkeeper_session_close(void) {
@@ -135,7 +101,7 @@ sec1210_err_t seedkeeper_session_open(void) {
   const uint8_t *sig = NULL;
   size_t sig_len = 0;
   if (!seedkeeper_sc_parse_init(resp, resp_len, x, &sig, &sig_len) ||
-      !recover_peer(resp, 34, sig, sig_len, x, peer_pub))
+      !seedkeeper_recover_pubkey(resp, 34, sig, sig_len, x, peer_pub))
     goto proto;
 
   /* The authentikey signs the ephemeral key and its self-signature. The
@@ -145,7 +111,8 @@ sec1210_err_t seedkeeper_session_open(void) {
   size_t sig2_len = 0;
   if (!seedkeeper_sc_parse_init_auth(resp, resp_len, &signed_len, &sig2,
                                      &sig2_len, auth_x) ||
-      !recover_peer(resp, signed_len, sig2, sig2_len, auth_x, auth_pub) ||
+      !seedkeeper_recover_pubkey(resp, signed_len, sig2, sig2_len, auth_x,
+                                 auth_pub) ||
       mbedtls_ecp_point_read_binary(&grp, &peer, peer_pub, sizeof(peer_pub)) !=
           0 ||
       mbedtls_ecp_check_pubkey(&grp, &peer) != 0 ||
