@@ -63,6 +63,7 @@ static char note[320];
 static gp_install_result_t result;
 static gp_install_report_t report;
 static sec1210_err_t io_err;
+static bool installed;
 
 /* --- Worker --- */
 
@@ -172,10 +173,10 @@ static void finished(void *user_data) {
 
 static void show_result(void) {
   if (result == GP_INSTALL_OK) {
+    installed = true;
     dialog_show_success("Seedkeeper installed",
-                        "Set the card up next: choose its PIN on the "
-                        "Smartcard page.",
-                        finished, NULL);
+                        "Next, set the card up: choose its PIN.", finished,
+                        NULL);
     return;
   }
   clean_body();
@@ -306,6 +307,7 @@ static void back_cb(lv_event_t *e) {
 void smartcard_install_create(lv_obj_t *parent, void (*return_cb)(void)) {
   session_cleanup_register(smartcard_install_destroy);
   return_callback = return_cb;
+  installed = false;
   screen = theme_create_page_container(parent);
   back_btn = ui_create_back_button(screen, back_cb);
   title = theme_create_page_title(screen, "Install Seedkeeper");
@@ -354,7 +356,11 @@ void smartcard_install_destroy(void) {
   return_callback = NULL;
 }
 
+bool smartcard_install_succeeded(void) { return installed; }
+
 #else
+
+bool smartcard_install_succeeded(void) { return false; }
 
 void smartcard_install_create(lv_obj_t *parent, void (*return_cb)(void)) {
   (void)parent;

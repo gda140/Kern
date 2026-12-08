@@ -14,6 +14,7 @@
 #if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
 
 #include "smartcard_flow.h"
+#include "smartcard_offer.h"
 
 #include "../../core/key.h"
 #include "../../core/seedkeeper.h"
@@ -375,6 +376,9 @@ static void pair_refused(void) {
   reader_down();
 }
 
+/* After an install or a setup from the error note: try the card again. */
+static void reopen(void) { start_job(JOB_OPEN, "Opening a secure session..."); }
+
 static void after_open(void) {
   hide_loading_spinner();
   if (!job_ok) {
@@ -384,6 +388,7 @@ static void after_open(void) {
       return;
     }
     show_note();
+    smartcard_offer_add(body, screen, sw1, sw2, reopen);
     stop_watch();
     reader_down();
     return;
@@ -569,6 +574,7 @@ void smartcard_save_destroy(void) {
   }
   clear_pin_ui();
   reader_down();
+  smartcard_offer_cancel(screen);
   if (screen) {
     lv_obj_del(screen);
     screen = NULL;

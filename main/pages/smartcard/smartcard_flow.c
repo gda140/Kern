@@ -86,8 +86,7 @@ void smartcard_flow_note_sw(char *note, size_t cap, bool *ask_pin, uint8_t sw1,
     return;
   }
   if (sw1 == 0x9C && sw2 == 0x04) {
-    snprintf(note, cap,
-             "The card is not set up. Set it up from the Smartcard page.");
+    snprintf(note, cap, "The card is not set up.");
     return;
   }
   if (extra && extra(note, cap, sw1, sw2))
@@ -106,6 +105,29 @@ bool smartcard_flow_send(sec1210_err_t *io_err, uint8_t *sw1, uint8_t *sw2,
   *io_err = seedkeeper_session_transmit(apdu, apdu_len, resp, resp_cap,
                                         resp_len, sw1, sw2);
   return smartcard_flow_status_ok(*io_err, *sw1, *sw2);
+}
+
+/* GET_STATUS is answered in the clear. A card that is not set up refuses
+ * every command but SETUP, so stop before the session and the PIN. An
+ * applet that does not answer it is let through. */
+static bool card_set_up(smartcard_flow_t *flow) {
+  uint8_t apdu[8];
+  uint8_t resp[64];
+  size_t resp_len = 0;
+  uint8_t s1 = 0, s2 = 0;
+  size_t apdu_len = seedkeeper_apdu_card_status(apdu, sizeof(apdu));
+  sec1210_err_t err =
+      sec1210_transmit(apdu, apdu_len, resp, sizeof(resp), &resp_len, &s1, &s2);
+  seedkeeper_card_status_t status;
+  bool parsed = err == SEC1210_OK && s1 == 0x90 && s2 == 0x00 &&
+                seedkeeper_card_status_parse(resp, resp_len, &status);
+  secure_memzero(resp, sizeof(resp));
+  if (!parsed || status.setup_done)
+    return true;
+  *flow->sw1 = 0x9C;
+  *flow->sw2 = 0x04;
+  snprintf(flow->note, flow->note_cap, "The card is not set up.");
+  return false;
 }
 
 void smartcard_flow_open(smartcard_flow_t *flow) {
@@ -151,10 +173,16 @@ void smartcard_flow_open(smartcard_flow_t *flow) {
     if (*flow->io_err != SEC1210_OK)
       continue;
     if (!smartcard_flow_status_ok(*flow->io_err, *flow->sw1, *flow->sw2)) {
-      smartcard_flow_note_sw(flow->note, flow->note_cap, flow->ask_pin,
-                             *flow->sw1, *flow->sw2, "Select failed", NULL);
+      if (*flow->sw1 == 0x6A && *flow->sw2 == 0x82)
+        snprintf(flow->note, flow->note_cap,
+                 "This card has no Seedkeeper applet.");
+      else
+        smartcard_flow_note_sw(flow->note, flow->note_cap, flow->ask_pin,
+                               *flow->sw1, *flow->sw2, "Select failed", NULL);
       return;
     }
+    if (!flow->allow_unset && !card_set_up(flow))
+      return;
     *flow->io_err = seedkeeper_session_open();
     if (*flow->io_err == SEC1210_OK) {
       *flow->job_ok = true;

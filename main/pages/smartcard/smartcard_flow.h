@@ -26,6 +26,9 @@ typedef struct {
   bool *reader_up;
   volatile bool *card_present;
   bool *job_ok;
+  /* The setup page opens cards that are not set up yet. Every other page
+   * stops at those with 9C04, before the session and the PIN. */
+  bool allow_unset;
 } smartcard_flow_t;
 
 /* Returns true when the page handled this status word. */
@@ -50,7 +53,8 @@ bool smartcard_flow_send(sec1210_err_t *io_err, uint8_t *sw1, uint8_t *sw2,
                          size_t resp_cap, size_t *resp_len);
 
 /* Select the applet and open the session. One power-cycle if the session
- * itself fails. A status word from the card is final. */
+ * itself fails. A status word from the card is final: 6A82 means no
+ * Seedkeeper applet, 9C04 (from GET_STATUS) a card not set up. */
 void smartcard_flow_open(smartcard_flow_t *flow);
 
 /* VERIFY PIN. Wipes `pin`. `fail_what` is the note prefix when the status

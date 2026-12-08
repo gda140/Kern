@@ -127,6 +127,7 @@ static void job_open(void) {
       .reader_up = &reader_up,
       .card_present = &card_present,
       .job_ok = &job_ok,
+      .allow_unset = true,
   };
   smartcard_flow_open(&flow);
   if (!job_ok)
