@@ -16,7 +16,7 @@ idf_component_register(
     PRIV_REQUIRES lvgl ${KERN_BOARD_TOUCH} k_quirc esp_timer ${KERN_BOARD_REQUIRES}
                   libwally-core cUR sd_card bbqr deflate_codec video spiffs
                   nvs_flash efuse esp_hw_support esp_app_format mbedtls bip138
-                  sec1210 des_vendor
+                  sec1210 des_vendor espressif__zlib
                   esp_driver_ppa app_update bootloader_support secure_memory bsp_common
                   bus_timeout spi_flash
 )

@@ -47,3 +47,4 @@ fuzz_descriptor
 fuzz_text
 des_vendor.o
 kern_des.o
+test_gp
