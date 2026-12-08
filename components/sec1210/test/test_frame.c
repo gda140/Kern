@@ -254,7 +254,7 @@ static void test_cards(void) {
   expect("cards valid", seedkeeper_cards_valid(list, sizeof(list)) &&
                             seedkeeper_cards_valid(list, 0));
   expect("cards partial key", !seedkeeper_cards_valid(list, 34));
-  uint8_t big[5 * SEEDKEEPER_CARD_KEY_LEN];
+  uint8_t big[(SEEDKEEPER_CARDS_MAX + 1) * SEEDKEEPER_CARD_KEY_LEN];
   memset(big, 0x02, sizeof(big));
   expect("cards too many", !seedkeeper_cards_valid(big, sizeof(big)));
   list[SEEDKEEPER_CARD_KEY_LEN] = 0x04;

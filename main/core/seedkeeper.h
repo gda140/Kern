@@ -131,7 +131,7 @@ bool seedkeeper_fingerprint_equal(const uint8_t expected[4],
 /* A paired card is known by its compressed authentikey. The device keeps at
  * most SEEDKEEPER_CARDS_MAX of them, packed back to back. */
 #define SEEDKEEPER_CARD_KEY_LEN 33
-#define SEEDKEEPER_CARDS_MAX 4
+#define SEEDKEEPER_CARDS_MAX 6
 /* 66 hex digits in groups of 4, 16 spaces, NUL. */
 #define SEEDKEEPER_CARD_ID_LEN 83
 
