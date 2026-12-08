@@ -180,6 +180,10 @@ void mnemonic_verify_page_create(lv_obj_t *parent, const char words[24][16],
   lv_obj_set_size(s.skip_btn, theme_screen_width() - 2 * pad, skip_h);
   lv_obj_align(s.skip_btn, LV_ALIGN_BOTTOM_MID, 0, -pad);
   theme_apply_touch_button(s.skip_btn, false);
+  /* Red, like every action Kern discourages. */
+  lv_obj_set_style_border_width(s.skip_btn, 2, 0);
+  lv_obj_set_style_border_color(s.skip_btn, discourage_color(), 0);
+  lv_obj_set_style_border_opa(s.skip_btn, LV_OPA_COVER, 0);
   lv_obj_add_event_cb(s.skip_btn, skip_cb, LV_EVENT_CLICKED, NULL);
   lv_obj_t *skip_label = lv_label_create(s.skip_btn);
   lv_label_set_text(skip_label, "SKIP VERIFICATION ONLY FOR TEST");
@@ -187,6 +191,7 @@ void mnemonic_verify_page_create(lv_obj_t *parent, const char words[24][16],
   /* Too long for the button font on narrow screens: smaller, and wrapped
    * rather than cut if it still does not fit. */
   lv_obj_set_style_text_font(skip_label, theme_font_small(), 0);
+  lv_obj_set_style_text_color(skip_label, discourage_color(), 0);
   lv_obj_set_width(skip_label, LV_PCT(100));
   lv_label_set_long_mode(skip_label, LV_LABEL_LONG_WRAP);
   lv_obj_set_style_text_align(skip_label, LV_TEXT_ALIGN_CENTER, 0);
