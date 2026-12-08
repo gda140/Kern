@@ -7,12 +7,14 @@
 #include "../../ui/input_helpers.h"
 #include "../../ui/keyboard.h"
 #include "../../ui/menu.h"
+#include "../../ui/oneshot.h"
 #include "../../ui/theme_widgets.h"
 #include "../../utils/bip39_filter.h"
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "kern_wally.h"
 #include "key_confirmation.h"
+#include "mnemonic_verify.h"
 #include "secure_memory.h"
 #include <lvgl.h>
 #include <stdio.h>
@@ -63,6 +65,11 @@ static struct {
    * An empty string means no fingerprint (invalid checksum). */
   bool fingerprint_cached;
   char cached_fingerprint[9];
+  /* A new mnemonic loads only after every word was checked against the
+   * user's backup (mnemonic_verify). */
+  bool verifying;
+  bool verified;
+  ui_oneshot_t verify_defer;
 } s;
 
 static void create_ui(void);
@@ -489,29 +496,73 @@ static void return_from_key_confirmation_cb(void) {
   mnemonic_editor_page_show();
 }
 
-static void load_btn_cb(lv_event_t *e) {
-  (void)e;
-
-  char mnemonic[MAX_MNEMONIC_LEN];
+/* The checksum-valid mnemonic as text, or false. */
+static bool build_mnemonic(char mnemonic[MAX_MNEMONIC_LEN]) {
   mnemonic[0] = '\0';
-
   for (int i = 0; i < s.total_words; i++) {
     if (i > 0)
-      strncat(mnemonic, " ", sizeof(mnemonic) - strlen(mnemonic) - 1);
+      strncat(mnemonic, " ", MAX_MNEMONIC_LEN - strlen(mnemonic) - 1);
     strncat(mnemonic, s.entered_words[i],
-            sizeof(mnemonic) - strlen(mnemonic) - 1);
+            MAX_MNEMONIC_LEN - strlen(mnemonic) - 1);
   }
-
   if (kern_bip39_mnemonic_validate(NULL, mnemonic) != WALLY_OK) {
-    secure_memzero(mnemonic, sizeof(mnemonic));
-    return;
+    secure_memzero(mnemonic, MAX_MNEMONIC_LEN);
+    return false;
   }
+  return true;
+}
 
+static void open_key_confirmation(const char *mnemonic) {
   mnemonic_editor_page_hide();
   key_confirmation_page_create(lv_screen_active(),
                                return_from_key_confirmation_cb,
                                s.success_callback, mnemonic, strlen(mnemonic));
   key_confirmation_page_show();
+}
+
+/* Runs after the verify page's own event handler has returned. */
+static void verify_finished(lv_timer_t *timer) {
+  (void)timer;
+  mnemonic_verify_page_destroy();
+  s.verifying = false;
+  if (!s.verified) {
+    mnemonic_editor_page_show();
+    return;
+  }
+  s.verified = false;
+  char mnemonic[MAX_MNEMONIC_LEN];
+  if (build_mnemonic(mnemonic))
+    open_key_confirmation(mnemonic);
+  else
+    mnemonic_editor_page_show();
+  secure_memzero(mnemonic, sizeof(mnemonic));
+}
+
+static void verify_done(bool verified) {
+  s.verified = verified;
+  ui_oneshot_start(&s.verify_defer, verify_finished, 0);
+}
+
+static void load_btn_cb(lv_event_t *e) {
+  (void)e;
+
+  if (s.is_new_mnemonic) {
+    char mnemonic[MAX_MNEMONIC_LEN];
+    bool valid = build_mnemonic(mnemonic);
+    secure_memzero(mnemonic, sizeof(mnemonic));
+    if (!valid || s.verifying)
+      return;
+    s.verifying = true;
+    s.verified = false;
+    mnemonic_editor_page_hide();
+    mnemonic_verify_page_create(lv_screen_active(), s.entered_words,
+                                s.total_words, verify_done);
+    return;
+  }
+
+  char mnemonic[MAX_MNEMONIC_LEN];
+  if (build_mnemonic(mnemonic))
+    open_key_confirmation(mnemonic);
   secure_memzero(mnemonic, sizeof(mnemonic));
 }
 
@@ -631,13 +682,21 @@ static void create_ui(void) {
 
   int32_t pad = theme_default_padding();
   s.load_btn = lv_btn_create(s.screen);
-  lv_obj_set_size(s.load_btn, 140, theme_min_touch_size());
-  lv_obj_align(s.load_btn, LV_ALIGN_BOTTOM_RIGHT, -pad / 3, -pad / 3);
+  if (s.is_new_mnemonic) {
+    /* A new backup is checked word by word before it can load. */
+    lv_obj_set_size(s.load_btn, theme_screen_width() - 2 * (pad / 3),
+                    theme_min_touch_size());
+    lv_obj_align(s.load_btn, LV_ALIGN_BOTTOM_MID, 0, -pad / 3);
+  } else {
+    lv_obj_set_size(s.load_btn, 140, theme_min_touch_size());
+    lv_obj_align(s.load_btn, LV_ALIGN_BOTTOM_RIGHT, -pad / 3, -pad / 3);
+  }
   theme_apply_touch_button(s.load_btn, true);
   lv_obj_add_event_cb(s.load_btn, load_btn_cb, LV_EVENT_CLICKED, NULL);
 
   s.load_label = lv_label_create(s.load_btn);
-  lv_label_set_text(s.load_label, "Load");
+  lv_label_set_text(s.load_label,
+                    s.is_new_mnemonic ? "VERIFY MY WORDS" : "Load");
   lv_obj_center(s.load_label);
   theme_apply_button_label(s.load_label, false);
 
@@ -697,6 +756,8 @@ void mnemonic_editor_page_destroy(void) {
   session_cleanup_unregister(mnemonic_editor_page_destroy);
   cleanup_editing_ui();
 
+  ui_oneshot_cancel(&s.verify_defer);
+  mnemonic_verify_page_destroy();
   if (s.screen)
     lv_obj_del(s.screen);
 

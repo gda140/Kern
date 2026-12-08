@@ -58,6 +58,14 @@ KERN_WARN_UNUSED_RESULT int bip39_filter_count_matches(const char *prefix,
 KERN_WARN_UNUSED_RESULT int bip39_filter_get_word_index(const char *word);
 
 /**
+ * Get the BIP39 word at an index.
+ * @param index Word index (0-2047)
+ * @return The word, owned by the wordlist, or NULL if out of range or the
+ *         wordlist is not loaded
+ */
+const char *bip39_filter_get_word(int index);
+
+/**
  * Clear the cached valid last words. Call this when moving to the last word
  * position to ensure fresh calculation based on the first N-1 words.
  */

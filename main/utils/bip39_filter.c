@@ -97,6 +97,12 @@ int bip39_filter_get_word_index(const char *word) {
   return -1;
 }
 
+const char *bip39_filter_get_word(int index) {
+  if (!wordlist || index < 0 || index >= BIP39_WORDLIST_SIZE)
+    return NULL;
+  return bip39_get_word_by_index(wordlist, (size_t)index);
+}
+
 /* Appends the low `nbits` of `value` to `packed` at *bit_pos, MSB first. */
 static void pack_bits(uint8_t packed[32], int *bit_pos, uint32_t value,
                       int nbits) {

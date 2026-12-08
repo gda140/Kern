@@ -166,6 +166,7 @@ set(APP_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/esp_idf_stubs/storage_sim.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/pin.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/crypto_utils.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/mnemonic_quiz.c
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/esp_idf_stubs/pbkdf2_sim.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/entropy_pool.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/kef.c
@@ -327,6 +328,7 @@ set(APP_PAGE_SOURCES
     ${APP_PAGES_DIR}/shared/kef_encrypt_page.c
     ${APP_PAGES_DIR}/shared/key_confirmation.c
     ${APP_PAGES_DIR}/shared/mnemonic_editor.c
+    ${APP_PAGES_DIR}/shared/mnemonic_verify.c
     ${APP_PAGES_DIR}/shared/qr_scanner.c
     ${APP_PAGES_DIR}/shared/qr_viewer.c
     ${APP_PAGES_DIR}/shared/sd_file_browser.c
