@@ -2,7 +2,7 @@
 >
 > Wiring: hat TX to Pico GPIO22, hat RX to Pico GPIO20, hat 5 V to Pico VSYS, hat GND to Pico GND. Do not also power the hat from its USB-C when VSYS is jumpered. The hat has no reverse-polarity protection.
 >
-> New cards: the Smartcard page sets up a Seedkeeper fresh from the factory (PIN, pairing), and installs the Seedkeeper applet on a blank J3H145 (SCP02) or J3R180 (SCP03) JavaCard with the default GlobalPlatform keys, from the official `.cap` file on the SD card. Check the SHA-256 Kern shows against the Seedkeeper release before installing.
+> New cards: the Smartcard page sets up a Seedkeeper fresh from the factory (PIN, pairing), and installs the Seedkeeper applet on a blank J3H145 (SCP02) or J3R180 (SCP03) JavaCard with the default GlobalPlatform keys. The applet is Satochip's `SeedKeeper-v0.2-0.1.cap` release, built into the Pico firmware unchanged; it is AGPL-3.0, not MIT (see [`components/seedkeeper_applet`](components/seedkeeper_applet/README.md)).
 >
 > Build with `just build p4_pico` and flash that image only on a Pico. The Seedkeeper menus exist only in that build. Other Kern board targets still compile from this tree, but they are not tested here.
 

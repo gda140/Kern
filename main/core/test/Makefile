@@ -151,6 +151,10 @@ TARGET_CRYPTO_UTILS = test_crypto_utils
 
 SRCS_GP = test_gp.c
 TARGET_GP = test_gp
+# The applet built into the Pico firmware, and the SHA-256 of its load-file
+# code (components in GPPro order, checked against an independent read).
+SEEDKEEPER_CAP = $(ROOT)/components/seedkeeper_applet/SeedKeeper-v0.2-0.1.cap
+SEEDKEEPER_CODE_SHA256 = 5490f99afd4162c11ccce08347f32568d4ffbc655154244d1ef6128f5b519710
 
 SRCS_SEEDKEEPER_RECOVER = test_seedkeeper_recover.c
 TARGET_SEEDKEEPER_RECOVER = test_seedkeeper_recover
@@ -476,7 +480,7 @@ run: $(TARGET_DERIV) $(TARGET_SS_PARSE) $(TARGET_SS_WHITELISTED) $(TARGET_SS_REG
 	./$(TARGET_STORAGE)
 	./$(TARGET_KEY)
 	./$(TARGET_CRYPTO_UTILS)
-	./$(TARGET_GP)
+	./$(TARGET_GP) $(SEEDKEEPER_CAP) $(SEEDKEEPER_CODE_SHA256)
 	./$(TARGET_SEEDKEEPER_RECOVER)
 	./$(TARGET_PBKDF2)
 	./$(TARGET_BIP138_KEYS)

@@ -1,12 +1,11 @@
 /*
  * Install the Seedkeeper applet on a blank JavaCard.
  *
- * The .cap file comes from the SD card. Kern shows its SHA-256 for the user
- * to check against the Seedkeeper release, and refuses a file whose
- * package or applet AID is not Seedkeeper's: setup and pairing then work
- * on the result. A modified applet could leak every secret stored on the
- * card later, so the hash check is the user's to make, and the screen says
- * so.
+ * The applet is the upstream release .cap built into the firmware
+ * (components/seedkeeper_applet). The build checks its SHA-256; this page
+ * checks it again in flash, unpacks the load file in RAM, and refuses
+ * anything whose package or applet AID is not Seedkeeper's. The hash is
+ * shown so the user can compare it with the release.
  *
  * The card manager is opened with the default test keys (40..4F) that
  * blank J3H145 (SCP02) and J3R180 (SCP03) cards ship with. gp_install
@@ -31,16 +30,14 @@
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../../utils/worker_task.h"
-#include "../shared/sd_file_browser.h"
-#include "sd_card.h"
 #include "sec1210.h"
+#include "seedkeeper_applet.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define INSTALL_STACK (16 * 1024)
-#define CAP_FILE_MAX (256 * 1024)
 
 static const uint8_t SK_PACKAGE[] = {0x53, 0x65, 0x65, 0x64, 0x4B,
                                      0x65, 0x65, 0x70, 0x65, 0x72};
@@ -61,14 +58,11 @@ static volatile size_t blocks_done;
 static volatile size_t blocks_total;
 static jc_cap_t cap;
 static bool cap_loaded;
-static char file_name[64];
 static char hash_text[96];
 static char note[320];
 static gp_install_result_t result;
 static gp_install_report_t report;
 static sec1210_err_t io_err;
-
-static void show_browser(void);
 
 /* --- Worker --- */
 
@@ -154,16 +148,16 @@ static void show_details(void) {
   lv_label_set_text(title, "Install Seedkeeper");
   char text[200];
   snprintf(text, sizeof(text),
-           "%s\nSeedkeeper package %u.%u, %u bytes of code, %u blocks.",
-           file_name, cap.package_major, cap.package_minor,
+           "Seedkeeper applet %s, built in.\nPackage %u.%u, %u bytes of "
+           "code, %u blocks.",
+           SEEDKEEPER_APPLET_VERSION, cap.package_major, cap.package_minor,
            (unsigned)cap.code_len,
            (unsigned)((cap.load_file_len + GP_LOAD_BLOCK - 1) / GP_LOAD_BLOCK));
   add_label(text, false);
-  add_label("SHA-256 of the file:", true);
+  add_label("SHA-256 of the .cap file:", true);
   add_label(hash_text, false);
-  add_label("Check this hash against the Seedkeeper release before going on. "
-            "The applet will hold your secrets: a modified one could leak "
-            "them. The card must be a blank JavaCard with the default keys.",
+  add_label("It matches the Seedkeeper release. The card must be a blank "
+            "J3H145 or J3R180 with the default keys.",
             true);
   lv_obj_t *button = theme_create_button(body, "Install on the card", true);
   lv_obj_set_style_margin_top(button, theme_default_padding(), 0);
@@ -254,13 +248,12 @@ static void install_event(lv_event_t *e) {
   ui_oneshot_start(&defer, start_install, 0);
 }
 
-/* --- File choice --- */
+/* --- Built-in applet --- */
 
 static void forget_cap(void) {
   if (cap_loaded)
     jc_cap_free(&cap);
   cap_loaded = false;
-  file_name[0] = '\0';
   hash_text[0] = '\0';
 }
 
@@ -281,57 +274,33 @@ static void format_hash(const uint8_t digest[32]) {
   }
 }
 
-static void on_file(const char *full_path, const char *dir, const char *name) {
-  (void)dir;
-  forget_cap();
-  uint8_t *data = NULL;
+/* Check the built-in .cap and unpack its load file into RAM. */
+static const char *load_builtin(void) {
   size_t len = 0;
-  if (sd_card_read_file(full_path, &data, &len) != ESP_OK || !data ||
-      len == 0) {
-    free(data);
-    dialog_show_error_timeout("Could not read the file.", NULL, 0);
-    return;
-  }
+  const uint8_t *file = seedkeeper_applet_cap(&len);
   uint8_t digest[32];
-  jc_cap_result_t r = jc_cap_parse(data, len, &cap);
-  bool hashed = crypto_sha256(data, len, digest) == CRYPTO_OK;
-  free(data);
-  if (r != JC_CAP_OK) {
-    dialog_show_error_timeout(jc_cap_result_str(r), NULL, 0);
-    return;
-  }
+  if (!file || !len || crypto_sha256(file, len, digest) != CRYPTO_OK)
+    return "Could not read the built-in applet.";
+  if (memcmp(digest, SEEDKEEPER_APPLET_SHA256, sizeof(digest)) != 0)
+    return "The built-in applet does not match its hash.";
+  jc_cap_result_t r = jc_cap_parse(file, len, &cap);
+  if (r != JC_CAP_OK)
+    return jc_cap_result_str(r);
   cap_loaded = true;
-  if (!hashed || !is_seedkeeper(&cap)) {
+  if (!is_seedkeeper(&cap)) {
     forget_cap();
-    dialog_show_error_timeout(hashed ? "This CAP file is not the Seedkeeper "
-                                       "applet."
-                                     : "Could not hash the file.",
-                              NULL, 0);
-    return;
+    return "The built-in applet is not Seedkeeper.";
   }
   format_hash(digest);
-  snprintf(file_name, sizeof(file_name), "%s", name);
-  sd_file_browser_hide();
-  ui_show(screen);
-  show_details();
-}
-
-static void browser_back(void) {
-  if (return_callback)
-    return_callback();
-}
-
-static void show_browser(void) {
-  forget_cap();
-  ui_hide(screen);
-  sd_file_browser_show();
+  return NULL;
 }
 
 static void back_cb(lv_event_t *e) {
   (void)e;
   if (running)
     return;
-  show_browser();
+  if (return_callback)
+    return_callback();
 }
 
 void smartcard_install_create(lv_obj_t *parent, void (*return_cb)(void)) {
@@ -351,15 +320,14 @@ void smartcard_install_create(lv_obj_t *parent, void (*return_cb)(void)) {
   lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                         LV_FLEX_ALIGN_CENTER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
-  ui_hide(screen);
 
-  sd_file_browser_config_t config = {
-      .title = "Seedkeeper .cap",
-      .on_file_selected = on_file,
-      .return_cb = browser_back,
-      .max_file_size = CAP_FILE_MAX,
-  };
-  sd_file_browser_create(parent, &config);
+  const char *err = load_builtin();
+  if (err) {
+    clean_body();
+    add_label(err, false);
+    return;
+  }
+  show_details();
 }
 
 void smartcard_install_destroy(void) {
@@ -373,7 +341,6 @@ void smartcard_install_destroy(void) {
     lv_timer_del(poll_timer);
     poll_timer = NULL;
   }
-  sd_file_browser_destroy();
   sec1210_deinit();
   forget_cap();
   if (screen) {
