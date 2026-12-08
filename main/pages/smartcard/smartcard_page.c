@@ -7,6 +7,7 @@
 #include "smartcard_page.h"
 #include "smartcard_delete.h"
 #include "smartcard_import.h"
+#include "smartcard_install.h"
 #include "smartcard_setup.h"
 
 #if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
@@ -38,6 +39,7 @@ static bool running;
 static char report[REPORT_LEN];
 static bool offer_import;
 static bool offer_setup;
+static bool offer_install;
 static bool offer_retry;
 static lv_timer_t *retry_timer = NULL;
 static int retry_countdown = 0;
@@ -73,6 +75,7 @@ static void probe(void) {
   report[0] = '\0';
   offer_import = false;
   offer_setup = false;
+  offer_install = false;
   offer_retry = false;
 
   sec1210_err_t err = sec1210_init();
@@ -128,6 +131,8 @@ static void probe(void) {
       offer_retry = true;
     } else {
       snprintf(line, sizeof(line), "Not a Seedkeeper (SW %02X%02X).", sw1, sw2);
+      /* The card answered: a blank JavaCard can take the applet. */
+      offer_install = true;
     }
     append(&used, line);
     sec1210_power_off();
@@ -279,6 +284,23 @@ static void setup_event(lv_event_t *e) {
   ui_oneshot_start(&again, setup_now, 0);
 }
 
+static void install_back(void) {
+  smartcard_install_destroy();
+  smartcard_page_show();
+  start_probe();
+}
+
+static void install_now(lv_timer_t *timer) {
+  (void)timer;
+  smartcard_page_hide();
+  smartcard_install_create(lv_screen_active(), install_back);
+}
+
+static void install_event(lv_event_t *e) {
+  (void)e;
+  ui_oneshot_start(&again, install_now, 0);
+}
+
 static lv_obj_t *forget_button = NULL;
 
 static void forget_answer(bool confirmed, void *user_data) {
@@ -319,6 +341,13 @@ static void show_report(void) {
         theme_create_button(body, "Set up this card", false);
     lv_obj_set_style_margin_top(setup_button, theme_default_padding(), 0);
     lv_obj_add_event_cb(setup_button, setup_event, LV_EVENT_CLICKED, NULL);
+  }
+
+  if (offer_install) {
+    lv_obj_t *install_button =
+        theme_create_button(body, "Install Seedkeeper applet", false);
+    lv_obj_set_style_margin_top(install_button, theme_default_padding(), 0);
+    lv_obj_add_event_cb(install_button, install_event, LV_EVENT_CLICKED, NULL);
   }
 
   if (offer_import) {
@@ -422,6 +451,7 @@ void smartcard_page_destroy(void) {
   smartcard_delete_destroy();
   smartcard_import_destroy();
   smartcard_setup_destroy();
+  smartcard_install_destroy();
   ui_oneshot_cancel(&again);
   cancel_retry_timer();
   if (running) {
@@ -456,6 +486,7 @@ void smartcard_page_destroy(void) {
   smartcard_delete_destroy();
   smartcard_import_destroy();
   smartcard_setup_destroy();
+  smartcard_install_destroy();
 }
 
 #endif
