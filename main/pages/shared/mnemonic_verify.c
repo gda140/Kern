@@ -3,7 +3,8 @@
 // Each word of the new mnemonic is asked once, in a shuffled order, among
 // MNEMONIC_QUIZ_CHOICES candidates. One wrong pick ends the check: the user
 // goes back to the word grid to compare it with the backup, and the next
-// check starts over.
+// check starts over. The first question also offers to skip the check, for
+// test wallets only, behind a warning.
 
 #include "mnemonic_verify.h"
 #include "../../core/crypto_utils.h"
@@ -24,6 +25,7 @@ static struct {
   lv_obj_t *progress_label;
   lv_obj_t *buttons[MNEMONIC_QUIZ_CHOICES];
   lv_obj_t *button_labels[MNEMONIC_QUIZ_CHOICES];
+  lv_obj_t *skip_btn; /* first question only */
   mnemonic_quiz_t quiz;
   uint8_t count;
   uint8_t position; /* the word just asked, for the error message */
@@ -55,6 +57,8 @@ static void show_question(void) {
     const char *w = bip39_filter_get_word(s.quiz.choices[i]);
     lv_label_set_text(s.button_labels[i], w ? w : "?");
   }
+  if (s.skip_btn && s.quiz.step > 0)
+    ui_hide(s.skip_btn);
 }
 
 static void wrong_closed(void) { finish(false); }
@@ -81,6 +85,22 @@ static void choice_cb(lv_event_t *e) {
     break;
   }
   }
+}
+
+static void skip_answer(bool confirmed, void *user_data) {
+  (void)user_data;
+  if (confirmed && s.done && !s.locked)
+    finish(true);
+}
+
+static void skip_cb(lv_event_t *e) {
+  (void)e;
+  if (!s.done || s.locked)
+    return;
+  dialog_show_danger_confirm(
+      "Skip the check? Only for a test wallet: a backup that was never "
+      "checked may not restore it.",
+      skip_answer, NULL, DIALOG_STYLE_OVERLAY);
 }
 
 static void back_cb(lv_event_t *e) {
@@ -133,8 +153,9 @@ void mnemonic_verify_page_create(lv_obj_t *parent, const char words[24][16],
   lv_obj_t *grid = lv_obj_create(s.screen);
   lv_obj_remove_style_all(grid);
   int32_t grid_top = top + 3 * theme_min_touch_size() / 2 + pad;
+  int32_t skip_h = theme_min_touch_size();
   lv_obj_set_size(grid, theme_screen_width() - 2 * pad,
-                  theme_screen_height() - grid_top - pad);
+                  theme_screen_height() - grid_top - skip_h - 2 * pad);
   lv_obj_align(grid, LV_ALIGN_TOP_MID, 0, grid_top);
   lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
   lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_SPACE_EVENLY,
@@ -154,6 +175,16 @@ void mnemonic_verify_page_create(lv_obj_t *parent, const char words[24][16],
     s.buttons[i] = btn;
     s.button_labels[i] = label;
   }
+
+  s.skip_btn = lv_btn_create(s.screen);
+  lv_obj_set_size(s.skip_btn, theme_screen_width() - 2 * pad, skip_h);
+  lv_obj_align(s.skip_btn, LV_ALIGN_BOTTOM_MID, 0, -pad);
+  theme_apply_touch_button(s.skip_btn, false);
+  lv_obj_add_event_cb(s.skip_btn, skip_cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_t *skip_label = lv_label_create(s.skip_btn);
+  lv_label_set_text(skip_label, "SKIP VERIFICATION ONLY FOR TEST");
+  theme_apply_button_label(skip_label, true);
+  lv_obj_center(skip_label);
 
   show_question();
 }
