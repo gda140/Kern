@@ -184,6 +184,12 @@ void mnemonic_verify_page_create(lv_obj_t *parent, const char words[24][16],
   lv_obj_t *skip_label = lv_label_create(s.skip_btn);
   lv_label_set_text(skip_label, "SKIP VERIFICATION ONLY FOR TEST");
   theme_apply_button_label(skip_label, true);
+  /* Too long for the button font on narrow screens: smaller, and wrapped
+   * rather than cut if it still does not fit. */
+  lv_obj_set_style_text_font(skip_label, theme_font_small(), 0);
+  lv_obj_set_width(skip_label, LV_PCT(100));
+  lv_label_set_long_mode(skip_label, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(skip_label, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_center(skip_label);
 
   show_question();
