@@ -1,16 +1,16 @@
 /*
- * Save a BIP39 passphrase onto a Seedkeeper.
+ * Add a secret to a Seedkeeper from the Smartcard page.
  *
- * Kern does not keep the passphrase of the loaded wallet, so the user types
- * it, twice. The fingerprint it gives with the loaded seed is shown before
- * anything reaches the card: it either opens the loaded wallet, or the user
- * confirms a passphrase for another one. The secret is a Password (type
- * 0x90) in Satochip-Utils' layout, length || passphrase, plaintext export
- * allowed, labelled "Passphrase <fingerprint>". The passphrase page loads
- * it back through "From Seedkeeper".
+ * The secret is a passphrase or any password, typed twice, then given a
+ * label. When a seed is loaded the label defaults to "Passphrase
+ * <fingerprint>", the wallet that seed opens with it, and the confirmation
+ * shows that fingerprint; nothing requires it to be the loaded wallet. The
+ * card stores it as a Password (type 0x90) in Satochip-Utils' layout,
+ * length || secret, plaintext export allowed, so the passphrase page's
+ * "From Seedkeeper" and Satochip-Utils both read it back.
  */
 
-#include "smartcard_passphrase_save.h"
+#include "smartcard_add_secret.h"
 #include "smartcard_pair.h"
 #include "smartcard_slot.h"
 
@@ -59,14 +59,14 @@ static int job;
 static bool job_ok;
 static bool ask_pin;
 static char note[160];
-static char saved_label[24];
+static char saved_label[SEEDKEEPER_LABEL_MAX + 1];
 static uint8_t pin[SEEDKEEPER_PIN_MAX];
 static size_t pin_len;
-/* The passphrase between typing and saving. Wiped once stored, and on
- * destroy. */
+/* The secret between typing and saving. Wiped once stored, on a mismatch,
+ * and on destroy. */
 static uint8_t pass[SEEDKEEPER_PASSWORD_MAX];
 static size_t pass_len;
-static enum { ENTER_PASS, REPEAT_PASS, ENTER_PIN } entry;
+static enum { ENTER_PASS, REPEAT_PASS, ENTER_LABEL, ENTER_PIN } entry;
 static sec1210_err_t io_err;
 static uint8_t sw1, sw2;
 
@@ -143,7 +143,7 @@ static void job_save(void) {
   size_t secret_len =
       seedkeeper_secret_encode_password(pass, pass_len, secret, sizeof(secret));
   if (!secret_len) {
-    snprintf(note, sizeof(note), "This passphrase cannot be stored.");
+    snprintf(note, sizeof(note), "This secret cannot be stored.");
     secure_memzero(secret, sizeof(secret));
     return;
   }
@@ -254,7 +254,7 @@ static void after_pin(void) {
       reader_down();
     return;
   }
-  start_job(JOB_SAVE, "Writing the passphrase...");
+  start_job(JOB_SAVE, "Writing the secret...");
 }
 
 static void after_save(void) {
@@ -324,7 +324,7 @@ static void start_job(int which, const char *status) {
   poll_timer = lv_timer_create(poll_cb, 100, NULL);
 }
 
-/* --- Passphrase entry --- */
+/* --- Secret entry --- */
 
 static void confirm_answer(bool confirmed, void *user_data) {
   (void)user_data;
@@ -339,45 +339,49 @@ static void confirm_answer(bool confirmed, void *user_data) {
   reopen();
 }
 
-/* Show the fingerprint this passphrase gives before anything reaches the
- * card. */
-static void confirm_fingerprint(void) {
+/* The fingerprint the loaded seed gives with this secret as passphrase, or
+ * false if no seed is loaded. */
+static bool fingerprint_with(char with[9], char loaded[9]) {
   char *mnemonic = NULL;
-  char loaded[9];
-  char with[9];
   char text[SEEDKEEPER_PASSWORD_MAX + 1];
+  if (!key_is_loaded())
+    return false;
   memcpy(text, pass, pass_len);
   text[pass_len] = '\0';
   bool ok = key_get_mnemonic(&mnemonic) && key_get_fingerprint_hex(loaded) &&
             key_mnemonic_passphrase_fingerprint_hex(mnemonic, text, with);
   SECURE_FREE_STRING(mnemonic);
   secure_memzero(text, sizeof(text));
-  if (!ok) {
-    forget_pass();
-    snprintf(note, sizeof(note), "No seed is loaded.");
-    show_note();
-    return;
-  }
-  snprintf(saved_label, sizeof(saved_label), "Passphrase %s", with);
+  return ok;
+}
 
-  lv_color32_t c = lv_color_to_32(highlight_color(), LV_OPA_COVER);
-  uint32_t highlight = (c.red << 16) | (c.green << 8) | c.blue;
-  char prompt[256];
-  if (strcmp(loaded, with) == 0) {
-    snprintf(prompt, sizeof(prompt),
-             "Save this passphrase on the card?\n\nIt opens the loaded "
-             "wallet:\n#%06X " ICON_FINGERPRINT " %s#",
-             (unsigned)highlight, with);
-    dialog_show_confirm(prompt, confirm_answer, NULL, DIALOG_STYLE_FULLSCREEN);
-  } else {
-    snprintf(
-        prompt, sizeof(prompt),
-        "This passphrase does not open the loaded wallet.\n\n" ICON_FINGERPRINT
-        " %s now\n" ICON_FINGERPRINT " %s with it\n\nSave it anyway?",
-        loaded, with);
-    dialog_show_danger_confirm(prompt, confirm_answer, NULL,
-                               DIALOG_STYLE_FULLSCREEN);
+static void confirm_save(void) {
+  char loaded[9];
+  char with[9];
+  char prompt[320];
+  int n = snprintf(prompt, sizeof(prompt),
+                   "Save this secret on the card as "
+                   "\"%s\"?",
+                   saved_label);
+  if (n > 0 && (size_t)n < sizeof(prompt) && fingerprint_with(with, loaded)) {
+    lv_color32_t c = lv_color_to_32(highlight_color(), LV_OPA_COVER);
+    uint32_t highlight = (c.red << 16) | (c.green << 8) | c.blue;
+    snprintf(prompt + n, sizeof(prompt) - (size_t)n,
+             "\n\nAs a passphrase of the loaded seed it "
+             "opens:\n#%06X " ICON_FINGERPRINT " %s#%s",
+             (unsigned)highlight, with,
+             strcmp(loaded, with) == 0 ? "\n(the loaded wallet)" : "");
   }
+  dialog_show_confirm(prompt, confirm_answer, NULL, DIALOG_STYLE_FULLSCREEN);
+}
+
+static void default_label(void) {
+  char loaded[9];
+  char with[9];
+  if (fingerprint_with(with, loaded))
+    snprintf(saved_label, sizeof(saved_label), "Passphrase %s", with);
+  else
+    snprintf(saved_label, sizeof(saved_label), "Passphrase");
 }
 
 static void clear_input_ui(void) {
@@ -407,8 +411,20 @@ static void entry_submit(lv_timer_t *timer) {
     return;
   }
 
+  if (entry == ENTER_LABEL) {
+    if (n == 0 || n > SEEDKEEPER_LABEL_MAX) {
+      dialog_show_error_timeout("The label is 1 to 64 bytes.", NULL, 0);
+      return;
+    }
+    memcpy(saved_label, text, n);
+    saved_label[n] = '\0';
+    clear_input_ui();
+    confirm_save();
+    return;
+  }
+
   if (n == 0 || n > SEEDKEEPER_PASSWORD_MAX) {
-    dialog_show_error_timeout("The passphrase is 1 to 255 bytes.", NULL, 0);
+    dialog_show_error_timeout("The secret is 1 to 255 bytes.", NULL, 0);
     return;
   }
   if (entry == ENTER_PASS) {
@@ -424,11 +440,13 @@ static void entry_submit(lv_timer_t *timer) {
   if (!same) {
     forget_pass();
     entry = ENTER_PASS;
-    dialog_show_error_timeout("The passphrases do not match.",
+    dialog_show_error_timeout("The two entries do not match.",
                               entry_after_error, 0);
     return;
   }
-  confirm_fingerprint();
+  default_label();
+  entry = ENTER_LABEL;
+  show_entry();
 }
 
 static void entry_ready(lv_event_t *e) {
@@ -437,23 +455,35 @@ static void entry_ready(lv_event_t *e) {
 }
 
 static void show_entry(void) {
+  static const char *const titles[] = {
+      [ENTER_PASS] = "New secret",
+      [REPEAT_PASS] = "Repeat it",
+      [ENTER_LABEL] = "Label",
+      [ENTER_PIN] = "Card PIN",
+  };
+  static const char *const hints[] = {
+      [ENTER_PASS] = "Passphrase or password",
+      [REPEAT_PASS] = "The same again",
+      [ENTER_LABEL] = "Name shown on the card",
+      [ENTER_PIN] = "4 to 16 characters",
+  };
   chrome(true);
   if (title)
-    lv_label_set_text(title, entry == ENTER_PIN    ? "Card PIN"
-                             : entry == ENTER_PASS ? "Passphrase"
-                                                   : "Repeat it");
+    lv_label_set_text(title, titles[entry]);
   ui_hide(body);
   clear_input_ui();
   input_host = lv_obj_create(screen);
   lv_obj_remove_style_all(input_host);
   lv_obj_set_size(input_host, LV_PCT(100), LV_PCT(100));
-  bool is_pin = entry == ENTER_PIN;
-  ui_text_input_create(&text_input, input_host,
-                       is_pin ? "4 to 16 characters" : "Passphrase to save",
-                       true, entry_ready);
+  bool is_label = entry == ENTER_LABEL;
+  ui_text_input_create(&text_input, input_host, hints[entry], !is_label,
+                       entry_ready);
   lv_textarea_set_max_length(text_input.textarea,
-                             is_pin ? SEEDKEEPER_PIN_MAX
-                                    : SEEDKEEPER_PASSWORD_MAX);
+                             entry == ENTER_PIN ? SEEDKEEPER_PIN_MAX
+                             : is_label         ? SEEDKEEPER_LABEL_MAX
+                                                : SEEDKEEPER_PASSWORD_MAX);
+  if (is_label)
+    lv_textarea_set_text(text_input.textarea, saved_label);
   if (back_btn)
     lv_obj_move_foreground(back_btn);
   if (title)
@@ -466,13 +496,12 @@ static void back_cb(lv_event_t *e) {
     return_callback();
 }
 
-void smartcard_passphrase_save_create(lv_obj_t *parent,
-                                      void (*return_cb)(void)) {
-  session_cleanup_register(smartcard_passphrase_save_destroy);
+void smartcard_add_secret_create(lv_obj_t *parent, void (*return_cb)(void)) {
+  session_cleanup_register(smartcard_add_secret_destroy);
   return_callback = return_cb;
   screen = theme_create_page_container(parent);
   back_btn = ui_create_back_button(screen, back_cb);
-  title = theme_create_page_title(screen, "Passphrase");
+  title = theme_create_page_title(screen, "New secret");
 
   int32_t top = theme_corner_button_height() + theme_default_padding();
   body = theme_create_page_container(screen);
@@ -488,17 +517,12 @@ void smartcard_passphrase_save_create(lv_obj_t *parent,
   card_present = false;
   forget_pass();
   smartcard_slot_reset();
-  if (!key_is_loaded()) {
-    snprintf(note, sizeof(note), "No seed is loaded.");
-    show_note();
-    return;
-  }
   entry = ENTER_PASS;
   show_entry();
 }
 
-void smartcard_passphrase_save_destroy(void) {
-  session_cleanup_unregister(smartcard_passphrase_save_destroy);
+void smartcard_add_secret_destroy(void) {
+  session_cleanup_unregister(smartcard_add_secret_destroy);
   smartcard_pair_cancel();
   stop_watch();
   smartcard_flow_spinner_hide(&loading_spinner);
@@ -531,12 +555,11 @@ void smartcard_passphrase_save_destroy(void) {
 
 #else
 
-void smartcard_passphrase_save_create(lv_obj_t *parent,
-                                      void (*return_cb)(void)) {
+void smartcard_add_secret_create(lv_obj_t *parent, void (*return_cb)(void)) {
   (void)parent;
   (void)return_cb;
 }
 
-void smartcard_passphrase_save_destroy(void) {}
+void smartcard_add_secret_destroy(void) {}
 
 #endif

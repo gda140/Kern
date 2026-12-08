@@ -5,6 +5,7 @@
  */
 
 #include "smartcard_page.h"
+#include "smartcard_add_secret.h"
 #include "smartcard_delete.h"
 #include "smartcard_import.h"
 #include "smartcard_install.h"
@@ -251,6 +252,22 @@ static void import_event(lv_event_t *e) {
   ui_oneshot_start(&again, import_now, 0);
 }
 
+static void add_back(void) {
+  smartcard_add_secret_destroy();
+  smartcard_page_show();
+}
+
+static void add_now(lv_timer_t *timer) {
+  (void)timer;
+  smartcard_page_hide();
+  smartcard_add_secret_create(lv_screen_active(), add_back);
+}
+
+static void add_event(lv_event_t *e) {
+  (void)e;
+  ui_oneshot_start(&again, add_now, 0);
+}
+
 static void delete_back(void) {
   smartcard_delete_destroy();
   smartcard_page_show();
@@ -356,6 +373,10 @@ static void show_report(void) {
     lv_obj_set_style_margin_top(import_button, theme_default_padding(), 0);
     lv_obj_add_event_cb(import_button, import_event, LV_EVENT_CLICKED, NULL);
 
+    lv_obj_t *add_button = theme_create_button(body, "Add a secret", false);
+    lv_obj_set_style_margin_top(add_button, theme_default_padding(), 0);
+    lv_obj_add_event_cb(add_button, add_event, LV_EVENT_CLICKED, NULL);
+
     lv_obj_t *delete_button =
         theme_create_button(body, "Delete a secret", false);
     lv_obj_set_style_margin_top(delete_button, theme_default_padding(), 0);
@@ -450,6 +471,7 @@ void smartcard_page_destroy(void) {
   session_cleanup_unregister(smartcard_page_destroy);
   smartcard_delete_destroy();
   smartcard_import_destroy();
+  smartcard_add_secret_destroy();
   smartcard_setup_destroy();
   smartcard_install_destroy();
   ui_oneshot_cancel(&again);
@@ -485,6 +507,7 @@ void smartcard_page_hide(void) {}
 void smartcard_page_destroy(void) {
   smartcard_delete_destroy();
   smartcard_import_destroy();
+  smartcard_add_secret_destroy();
   smartcard_setup_destroy();
   smartcard_install_destroy();
 }
