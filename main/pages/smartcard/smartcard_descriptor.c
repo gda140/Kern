@@ -158,12 +158,6 @@ static bool status_ok(void) {
   return smartcard_flow_status_ok(io_err, sw1, sw2);
 }
 
-static bool send_apdu(const uint8_t *apdu, size_t apdu_len, uint8_t *resp,
-                      size_t resp_cap, size_t *resp_len) {
-  return smartcard_flow_send(&io_err, &sw1, &sw2, apdu, apdu_len, resp,
-                             resp_cap, resp_len);
-}
-
 static void job_open(void) {
   smartcard_flow_t flow = {
       .io_err = &io_err,
@@ -326,92 +320,30 @@ out:
 
 static void job_save(void) {
   uint8_t secret[SECRET_MAX];
-  uint8_t digest[32];
-  uint8_t header[13 + SEEDKEEPER_LABEL_MAX];
-  uint8_t apdu[8 + SEEDKEEPER_IMPORT_CHUNK];
-  uint8_t resp[64];
-  size_t secret_len = 0;
-  size_t header_len = 0;
-  size_t padded = 0;
-  size_t apdu_len = 0;
-  size_t resp_len = 0;
-  size_t offset = 0;
-  uint16_t sid = 0;
-  uint8_t card_fp[4];
-
-  secret_len =
+  size_t secret_len =
       seedkeeper_secret_encode_descriptor(descriptor, secret, sizeof(secret));
-  if (!secret_len ||
-      wally_sha256(secret, secret_len, digest, sizeof(digest)) != WALLY_OK) {
+  if (!secret_len) {
     snprintf(note, sizeof(note), "This descriptor cannot be stored.");
-    goto out;
+    secure_memzero(secret, sizeof(secret));
+    return;
   }
-  header_len = seedkeeper_import_header(
-      SEEDKEEPER_TYPE_DESCRIPTOR, SEEDKEEPER_SUBTYPE_DEFAULT,
-      SEEDKEEPER_EXPORT_ALLOWED, saved_label, header, sizeof(header));
-  padded = seedkeeper_padded_secret_size(secret_len);
-  if (!header_len || !padded || padded > 0xFFFF) {
-    snprintf(note, sizeof(note), "This descriptor cannot be stored.");
-    goto out;
-  }
-  apdu_len = seedkeeper_apdu_import_init(header, header_len, (uint16_t)padded,
-                                         apdu, sizeof(apdu));
-  if (!apdu_len || !send_apdu(apdu, apdu_len, resp, sizeof(resp), &resp_len)) {
-    if (io_err == SEC1210_OK && !note[0])
-      note_sw("Save failed");
-    goto out;
-  }
-
-  while (secret_len - offset > SEEDKEEPER_IMPORT_CHUNK) {
-    apdu_len = seedkeeper_apdu_import_data(SEEDKEEPER_P2_NEXT, secret + offset,
-                                           SEEDKEEPER_IMPORT_CHUNK, apdu,
-                                           sizeof(apdu));
-    if (!apdu_len ||
-        !send_apdu(apdu, apdu_len, resp, sizeof(resp), &resp_len)) {
-      if (io_err == SEC1210_OK && !note[0])
-        note_sw("Save failed");
-      goto out;
-    }
-    offset += SEEDKEEPER_IMPORT_CHUNK;
-  }
-  apdu_len =
-      seedkeeper_apdu_import_data(SEEDKEEPER_P2_FINAL, secret + offset,
-                                  secret_len - offset, apdu, sizeof(apdu));
-  if (!apdu_len || !send_apdu(apdu, apdu_len, resp, sizeof(resp), &resp_len)) {
-    if (io_err == SEC1210_OK && !note[0])
-      note_sw("Save failed");
-    goto out;
-  }
-  if (!seedkeeper_import_result(resp, resp_len, &sid, card_fp)) {
-    snprintf(note, sizeof(note), "The card reply was incomplete.");
-    goto out;
-  }
-  if (!seedkeeper_fingerprint_equal(card_fp, digest)) {
-    apdu_len = seedkeeper_apdu_reset(sid, apdu, sizeof(apdu));
-    bool removed =
-        apdu_len && send_apdu(apdu, apdu_len, resp, sizeof(resp), &resp_len);
-    if (removed)
-      snprintf(note, sizeof(note),
-               "The card stored a different fingerprint, so that secret was "
-               "removed.");
-    else
-      snprintf(note, sizeof(note),
-               "The card stored a different fingerprint (id %u). It is still "
-               "on the card.",
-               (unsigned)sid);
-    goto out;
-  }
-
-  snprintf(note, sizeof(note), "Saved as %s.", saved_label);
-  job_ok = true;
-
-out:
+  smartcard_flow_t flow = {
+      .io_err = &io_err,
+      .sw1 = &sw1,
+      .sw2 = &sw2,
+      .note = note,
+      .note_cap = sizeof(note),
+      .ask_pin = &ask_pin,
+      .reader_up = &reader_up,
+      .card_present = &card_present,
+      .job_ok = &job_ok,
+  };
+  smartcard_flow_import(&flow, SEEDKEEPER_TYPE_DESCRIPTOR,
+                        SEEDKEEPER_SUBTYPE_DEFAULT, saved_label, secret,
+                        secret_len, "Save failed", note_extra);
+  if (job_ok)
+    snprintf(note, sizeof(note), "Saved as %s.", saved_label);
   secure_memzero(secret, sizeof(secret));
-  secure_memzero(digest, sizeof(digest));
-  secure_memzero(header, sizeof(header));
-  secure_memzero(apdu, sizeof(apdu));
-  secure_memzero(resp, sizeof(resp));
-  secure_memzero(card_fp, sizeof(card_fp));
 }
 
 static void job_watch(void) {

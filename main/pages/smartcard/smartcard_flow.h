@@ -63,6 +63,17 @@ void smartcard_flow_verify_pin(smartcard_flow_t *flow, uint8_t *pin,
                                size_t *pin_len, const char *fail_what,
                                smartcard_sw_fn extra);
 
+/*
+ * Store one secret with plaintext export allowed: import INIT, 128-byte
+ * chunks, FINAL. The card's fingerprint must be SHA-256(secret)[0..4); a
+ * secret stored with another one is removed again. Sets `job_ok` on
+ * success, the note otherwise. `fail_what` words a card refusal.
+ */
+void smartcard_flow_import(smartcard_flow_t *flow, uint8_t type,
+                           uint8_t subtype, const char *label,
+                           const uint8_t *secret, size_t secret_len,
+                           const char *fail_what, smartcard_sw_fn extra);
+
 #endif
 
 #endif

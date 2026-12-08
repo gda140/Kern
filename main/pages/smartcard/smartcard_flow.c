@@ -2,6 +2,7 @@
 
 #if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
 
+#include "../../core/crypto_utils.h"
 #include "../../core/seedkeeper.h"
 #include "../../core/seedkeeper_channel.h"
 #include "../../ui/theme_widgets.h"
@@ -87,6 +88,10 @@ void smartcard_flow_note_sw(char *note, size_t cap, bool *ask_pin, uint8_t sw1,
   }
   if (sw1 == 0x9C && sw2 == 0x04) {
     snprintf(note, cap, "The card is not set up.");
+    return;
+  }
+  if (sw1 == 0x9C && sw2 == 0x01) {
+    snprintf(note, cap, "The card is full.");
     return;
   }
   if (extra && extra(note, cap, sw1, sw2))
@@ -220,6 +225,95 @@ void smartcard_flow_verify_pin(smartcard_flow_t *flow, uint8_t *pin,
   else
     smartcard_flow_note_sw(flow->note, flow->note_cap, flow->ask_pin,
                            *flow->sw1, *flow->sw2, fail_what, extra);
+}
+
+static bool import_send(smartcard_flow_t *flow, const uint8_t *apdu,
+                        size_t apdu_len, uint8_t *resp, size_t resp_cap,
+                        size_t *resp_len, const char *fail_what,
+                        smartcard_sw_fn extra) {
+  if (!apdu_len) {
+    snprintf(flow->note, flow->note_cap, "This secret cannot be stored.");
+    return false;
+  }
+  if (smartcard_flow_send(flow->io_err, flow->sw1, flow->sw2, apdu, apdu_len,
+                          resp, resp_cap, resp_len))
+    return true;
+  if (*flow->io_err == SEC1210_OK)
+    smartcard_flow_note_sw(flow->note, flow->note_cap, flow->ask_pin,
+                           *flow->sw1, *flow->sw2, fail_what, extra);
+  return false;
+}
+
+void smartcard_flow_import(smartcard_flow_t *flow, uint8_t type,
+                           uint8_t subtype, const char *label,
+                           const uint8_t *secret, size_t secret_len,
+                           const char *fail_what, smartcard_sw_fn extra) {
+  uint8_t digest[32];
+  uint8_t header[13 + SEEDKEEPER_LABEL_MAX];
+  uint8_t apdu[8 + SEEDKEEPER_IMPORT_CHUNK];
+  uint8_t resp[64];
+  uint8_t card_fp[4];
+  size_t resp_len = 0;
+  size_t offset = 0;
+  uint16_t sid = 0;
+
+  size_t header_len = seedkeeper_import_header(
+      type, subtype, SEEDKEEPER_EXPORT_ALLOWED, label, header, sizeof(header));
+  size_t padded = seedkeeper_padded_secret_size(secret_len);
+  if (!secret || !secret_len || !header_len || !padded || padded > 0xFFFF ||
+      crypto_sha256(secret, secret_len, digest) != CRYPTO_OK) {
+    snprintf(flow->note, flow->note_cap, "This secret cannot be stored.");
+    goto out;
+  }
+
+  size_t apdu_len = seedkeeper_apdu_import_init(
+      header, header_len, (uint16_t)padded, apdu, sizeof(apdu));
+  if (!import_send(flow, apdu, apdu_len, resp, sizeof(resp), &resp_len,
+                   fail_what, extra))
+    goto out;
+  while (secret_len - offset > SEEDKEEPER_IMPORT_CHUNK) {
+    apdu_len = seedkeeper_apdu_import_data(SEEDKEEPER_P2_NEXT, secret + offset,
+                                           SEEDKEEPER_IMPORT_CHUNK, apdu,
+                                           sizeof(apdu));
+    if (!import_send(flow, apdu, apdu_len, resp, sizeof(resp), &resp_len,
+                     fail_what, extra))
+      goto out;
+    offset += SEEDKEEPER_IMPORT_CHUNK;
+  }
+  apdu_len =
+      seedkeeper_apdu_import_data(SEEDKEEPER_P2_FINAL, secret + offset,
+                                  secret_len - offset, apdu, sizeof(apdu));
+  if (!import_send(flow, apdu, apdu_len, resp, sizeof(resp), &resp_len,
+                   fail_what, extra))
+    goto out;
+  if (!seedkeeper_import_result(resp, resp_len, &sid, card_fp)) {
+    snprintf(flow->note, flow->note_cap, "The card reply was incomplete.");
+    goto out;
+  }
+  if (!seedkeeper_fingerprint_equal(card_fp, digest)) {
+    apdu_len = seedkeeper_apdu_reset(sid, apdu, sizeof(apdu));
+    bool removed = apdu_len &&
+                   smartcard_flow_send(flow->io_err, flow->sw1, flow->sw2, apdu,
+                                       apdu_len, resp, sizeof(resp), &resp_len);
+    if (removed)
+      snprintf(flow->note, flow->note_cap,
+               "The card stored a different fingerprint, so that secret was "
+               "removed.");
+    else
+      snprintf(flow->note, flow->note_cap,
+               "The card stored a different fingerprint (id %u). It is still "
+               "on the card.",
+               (unsigned)sid);
+    goto out;
+  }
+  *flow->job_ok = true;
+
+out:
+  secure_memzero(digest, sizeof(digest));
+  secure_memzero(header, sizeof(header));
+  secure_memzero(apdu, sizeof(apdu));
+  secure_memzero(resp, sizeof(resp));
+  secure_memzero(card_fp, sizeof(card_fp));
 }
 
 #endif
