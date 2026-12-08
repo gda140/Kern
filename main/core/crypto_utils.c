@@ -227,6 +227,34 @@ int crypto_hmac_sha1(const uint8_t *key, size_t key_len, const uint8_t *msg,
              : CRYPTO_ERR_INTERNAL;
 }
 
+/* --- AES-CMAC --- */
+
+int crypto_aes_cmac(const uint8_t *key, size_t key_len, const uint8_t *msg,
+                    size_t msg_len, uint8_t mac_out[CRYPTO_AES_CMAC_SIZE]) {
+  if (!key || (key_len != 16 && key_len != 24 && key_len != 32) ||
+      (!msg && msg_len) || !mac_out) {
+    return CRYPTO_ERR_INVALID_ARG;
+  }
+
+  if (!ensure_psa_init()) {
+    return CRYPTO_ERR_INTERNAL;
+  }
+
+  mbedtls_svc_key_id_t key_id;
+  if (aes_key_import(key, key_len, PSA_ALG_CMAC, PSA_KEY_USAGE_SIGN_MESSAGE,
+                     &key_id) != PSA_SUCCESS) {
+    return CRYPTO_ERR_INTERNAL;
+  }
+
+  size_t mac_len = 0;
+  psa_status_t st = psa_mac_compute(key_id, PSA_ALG_CMAC, msg, msg_len, mac_out,
+                                    CRYPTO_AES_CMAC_SIZE, &mac_len);
+  psa_destroy_key(key_id);
+  return (st == PSA_SUCCESS && mac_len == CRYPTO_AES_CMAC_SIZE)
+             ? CRYPTO_OK
+             : CRYPTO_ERR_INTERNAL;
+}
+
 /* --- AES-256-CTR --- */
 
 int crypto_aes_ctr(const uint8_t key[CRYPTO_AES_KEY_SIZE],

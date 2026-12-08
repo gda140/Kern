@@ -1,8 +1,9 @@
 /*
  * Crypto Utilities
  * AES-256, PBKDF2-HMAC-SHA256, SHA-256 primitives (plus AES-128-CBC and
- * HMAC-SHA1 for the Satochip secure channel) wrapping the PSA Crypto
- * API (hardware-accelerated transparently).
+ * HMAC-SHA1 for the Satochip secure channel, AES-CMAC and DES for the
+ * GlobalPlatform card manager) wrapping the PSA Crypto API
+ * (hardware-accelerated transparently). DES is the exception: see below.
  *
  * All functions return 0 on success, negative on error.
  */
@@ -97,6 +98,44 @@ crypto_aes128_cbc_decrypt(const uint8_t key[CRYPTO_AES128_KEY_SIZE],
 KERN_WARN_UNUSED_RESULT int crypto_hmac_sha1(const uint8_t *key, size_t key_len,
                                              const uint8_t *msg, size_t msg_len,
                                              uint8_t mac_out[CRYPTO_SHA1_SIZE]);
+
+/* --- AES-CMAC --- */
+
+#define CRYPTO_AES_CMAC_SIZE 16
+
+/* AES-CMAC (NIST SP 800-38B) with a 16, 24 or 32-byte key. Only for
+ * protocols that fix it, such as GlobalPlatform SCP03. */
+KERN_WARN_UNUSED_RESULT int
+crypto_aes_cmac(const uint8_t *key, size_t key_len, const uint8_t *msg,
+                size_t msg_len, uint8_t mac_out[CRYPTO_AES_CMAC_SIZE]);
+
+/* --- DES and two-key Triple-DES --- */
+
+#define CRYPTO_DES_KEY_SIZE 8
+#define CRYPTO_DES3_KEY_SIZE 16
+#define CRYPTO_DES_BLOCK_SIZE 8
+
+/* CBC, no padding: input_len is a multiple of 8. Only for GlobalPlatform
+ * SCP02, which fixes DES; never for user data. mbedtls 4 has no DES, so
+ * these live in crypto_des.c on the vendored mbedtls 3.6 code
+ * (components/des_vendor). */
+KERN_WARN_UNUSED_RESULT int
+crypto_des_cbc_encrypt(const uint8_t key[CRYPTO_DES_KEY_SIZE],
+                       const uint8_t iv[CRYPTO_DES_BLOCK_SIZE],
+                       const uint8_t *input, size_t input_len, uint8_t *output);
+
+/* Two-key 3DES-EDE: K1 is key[0..8), K2 is key[8..16). */
+KERN_WARN_UNUSED_RESULT int
+crypto_des3_cbc_encrypt(const uint8_t key[CRYPTO_DES3_KEY_SIZE],
+                        const uint8_t iv[CRYPTO_DES_BLOCK_SIZE],
+                        const uint8_t *input, size_t input_len,
+                        uint8_t *output);
+
+KERN_WARN_UNUSED_RESULT int
+crypto_des3_cbc_decrypt(const uint8_t key[CRYPTO_DES3_KEY_SIZE],
+                        const uint8_t iv[CRYPTO_DES_BLOCK_SIZE],
+                        const uint8_t *input, size_t input_len,
+                        uint8_t *output);
 
 /* --- AES-256-CTR --- */
 

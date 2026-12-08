@@ -404,6 +404,65 @@ static void test_random(void) {
   check("random short draw accepted", crypto_random_bytes(buf, 1) == CRYPTO_OK);
 }
 
+static void test_aes_cmac(void) {
+  /* NIST SP 800-38B, appendix D.1 (AES-128). */
+  uint8_t key[32], msg[64], mac[CRYPTO_AES_CMAC_SIZE];
+  unhex("2b7e151628aed2a6abf7158809cf4f3c", key);
+  unhex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"
+        "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710",
+        msg);
+  check("aes-cmac SP 800-38B example 1 (empty)",
+        crypto_aes_cmac(key, 16, NULL, 0, mac) == CRYPTO_OK &&
+            hex_eq(mac, "bb1d6929e95937287fa37d129b756746", 16));
+  check("aes-cmac SP 800-38B example 2 (16 bytes)",
+        crypto_aes_cmac(key, 16, msg, 16, mac) == CRYPTO_OK &&
+            hex_eq(mac, "070a16b46b4d4144f79bdd9dd04a287c", 16));
+  check("aes-cmac SP 800-38B example 3 (40 bytes)",
+        crypto_aes_cmac(key, 16, msg, 40, mac) == CRYPTO_OK &&
+            hex_eq(mac, "dfa66747de9ae63030ca32611497c827", 16));
+  check("aes-cmac SP 800-38B example 4 (64 bytes)",
+        crypto_aes_cmac(key, 16, msg, 64, mac) == CRYPTO_OK &&
+            hex_eq(mac, "51f0bebf7e3b9d92fc49741779363cfe", 16));
+  /* D.3, AES-256, 16 bytes. */
+  unhex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4",
+        key);
+  check("aes-cmac SP 800-38B AES-256 example 2",
+        crypto_aes_cmac(key, 32, msg, 16, mac) == CRYPTO_OK &&
+            hex_eq(mac, "28a7023f452e8f82bd4bf28d8c37c35c", 16));
+  check("aes-cmac rejects a bad key length",
+        crypto_aes_cmac(key, 20, msg, 16, mac) == CRYPTO_ERR_INVALID_ARG &&
+            crypto_aes_cmac(NULL, 16, msg, 16, mac) == CRYPTO_ERR_INVALID_ARG);
+}
+
+static void test_des(void) {
+  /* FIPS 81 appendix C, CBC: "Now is the time for all ". */
+  uint8_t key[16], iv[8], pt[24], out[24];
+  unhex("0123456789abcdef", key);
+  unhex("1234567890abcdef", iv);
+  unhex("4e6f77206973207468652074696d6520666f7220616c6c20", pt);
+  check(
+      "des-cbc FIPS 81",
+      crypto_des_cbc_encrypt(key, iv, pt, 24, out) == CRYPTO_OK &&
+          hex_eq(out, "e5c7cdde872bf27c43e934008c389c0f683788499a7c05f6", 24));
+  /* Two-key 3DES under the GlobalPlatform test key. Reference:
+   * pyca/cryptography TripleDES. */
+  for (int i = 0; i < 16; i++)
+    key[i] = (uint8_t)(0x40 + i);
+  unhex("0011223344556677", iv);
+  check(
+      "3des-cbc encrypt",
+      crypto_des3_cbc_encrypt(key, iv, pt, 24, out) == CRYPTO_OK &&
+          hex_eq(out, "66b89967ff3feecd7151403f913d1bea54b9f06b546c6426", 24));
+  uint8_t back[24];
+  check("3des-cbc decrypt round trip",
+        crypto_des3_cbc_decrypt(key, iv, out, 24, back) == CRYPTO_OK &&
+            memcmp(back, pt, 24) == 0);
+  check("des rejects a partial block",
+        crypto_des_cbc_encrypt(key, iv, pt, 7, out) == CRYPTO_ERR_INVALID_ARG &&
+            crypto_des3_cbc_encrypt(key, iv, pt, 12, out) ==
+                CRYPTO_ERR_INVALID_ARG);
+}
+
 int main(void) {
   printf("=== crypto_utils tests ===\n\n");
   test_sha256();
@@ -411,6 +470,8 @@ int main(void) {
   test_cbc();
   test_aes128_cbc();
   test_hmac_sha1();
+  test_aes_cmac();
+  test_des();
   test_ctr();
   test_gcm();
   test_pbkdf2();

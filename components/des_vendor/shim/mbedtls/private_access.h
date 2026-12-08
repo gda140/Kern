@@ -1,0 +1,4 @@
+#ifndef KERN_DES_SHIM_PRIVATE_ACCESS_H
+#define KERN_DES_SHIM_PRIVATE_ACCESS_H
+#define MBEDTLS_PRIVATE(member) member
+#endif

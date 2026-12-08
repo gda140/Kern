@@ -1,0 +1,31 @@
+/*
+ * The vendored DES keeps its source untouched. Its public names move to a
+ * kern_vendor_ prefix so it never clashes with an mbedtls that still has DES
+ * (the host test links one).
+ */
+#ifndef KERN_DES_RENAME_H
+#define KERN_DES_RENAME_H
+
+#define mbedtls_des_context kern_vendor_des_context
+#define mbedtls_des3_context kern_vendor_des3_context
+#define mbedtls_des_init kern_vendor_des_init
+#define mbedtls_des_free kern_vendor_des_free
+#define mbedtls_des3_init kern_vendor_des3_init
+#define mbedtls_des3_free kern_vendor_des3_free
+#define mbedtls_des_key_set_parity kern_vendor_des_key_set_parity
+#define mbedtls_des_key_check_key_parity kern_vendor_des_key_check_key_parity
+#define mbedtls_des_key_check_weak kern_vendor_des_key_check_weak
+#define mbedtls_des_setkey kern_vendor_des_setkey
+#define mbedtls_des_setkey_enc kern_vendor_des_setkey_enc
+#define mbedtls_des_setkey_dec kern_vendor_des_setkey_dec
+#define mbedtls_des3_set2key_enc kern_vendor_des3_set2key_enc
+#define mbedtls_des3_set2key_dec kern_vendor_des3_set2key_dec
+#define mbedtls_des3_set3key_enc kern_vendor_des3_set3key_enc
+#define mbedtls_des3_set3key_dec kern_vendor_des3_set3key_dec
+#define mbedtls_des_crypt_ecb kern_vendor_des_crypt_ecb
+#define mbedtls_des_crypt_cbc kern_vendor_des_crypt_cbc
+#define mbedtls_des3_crypt_ecb kern_vendor_des3_crypt_ecb
+#define mbedtls_des3_crypt_cbc kern_vendor_des3_crypt_cbc
+#define mbedtls_des_self_test kern_vendor_des_self_test
+
+#endif

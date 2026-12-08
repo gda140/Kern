@@ -8,6 +8,7 @@ This is a research plan. It documents the hardening approaches Kern explores on 
 - **Session-only keys**: mnemonics and private keys live in internal SRAM only, wiped on unload, lock, power-off and reboot (see [0c](#0c-secrets-in-ram-))
 - **libwally-core**: proven Bitcoin cryptographic primitives
 - **Entropy validation**: Shannon entropy threshold for camera-based seed generation
+- **Vendored DES (P4-Pico smartcard build)**: mbedtls 4 removed DES, but GlobalPlatform SCP02, which JCOP3 card managers such as the J3H145 speak, needs it to install the Seedkeeper applet. [`components/des_vendor`](../components/des_vendor/README.md) carries the DES code of mbedtls 3.6.8 unchanged (Apache-2.0), reached only through `crypto_utils` (`crypto_des_*`). It authenticates to the card manager with its keys; no user secret is ever encrypted with DES
 
 ## Threat Model
 
