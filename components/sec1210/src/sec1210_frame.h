@@ -62,7 +62,7 @@ size_t sec1210_frame_encode(const uint8_t *ccid, size_t ccid_len, uint8_t *out,
 size_t sec1210_ccid_slot_status(uint8_t seq, uint8_t *out, size_t cap);
 /* voltage is the CCID bPowerSelect: 1 = 5 V, 2 = 3 V, 3 = 1.8 V. */
 size_t sec1210_ccid_power_on(uint8_t seq, uint8_t voltage, uint8_t *out,
-                            size_t cap);
+                             size_t cap);
 size_t sec1210_ccid_power_off(uint8_t seq, uint8_t *out, size_t cap);
 size_t sec1210_ccid_xfr(uint8_t seq, const uint8_t *apdu, size_t apdu_len,
                         uint8_t *out, size_t cap);

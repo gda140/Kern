@@ -64,10 +64,9 @@ sec1210_feed_t sec1210_parser_byte(sec1210_parser_t *parser, uint8_t byte) {
     parser->ccid[parser->have++] = byte;
     parser->lrc ^= byte;
     if (parser->state == 3 && parser->have == SEC1210_CCID_HEADER) {
-      uint32_t dlen = (uint32_t)parser->ccid[1] |
-                      ((uint32_t)parser->ccid[2] << 8) |
-                      ((uint32_t)parser->ccid[3] << 16) |
-                      ((uint32_t)parser->ccid[4] << 24);
+      uint32_t dlen =
+          (uint32_t)parser->ccid[1] | ((uint32_t)parser->ccid[2] << 8) |
+          ((uint32_t)parser->ccid[3] << 16) | ((uint32_t)parser->ccid[4] << 24);
       if (dlen > SEC1210_MAX_PAYLOAD) {
         parser->state = 0;
         return SEC1210_FEED_ERROR;
@@ -132,7 +131,7 @@ size_t sec1210_ccid_slot_status(uint8_t seq, uint8_t *out, size_t cap) {
 }
 
 size_t sec1210_ccid_power_on(uint8_t seq, uint8_t voltage, uint8_t *out,
-                            size_t cap) {
+                             size_t cap) {
   return write_header(SEC1210_CCID_POWER_ON, seq, 0, voltage, out, cap,
                       SEC1210_CCID_HEADER);
 }

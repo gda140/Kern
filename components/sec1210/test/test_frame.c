@@ -3,9 +3,9 @@
  * Compile: make -C components/sec1210/test run
  */
 
+#include "crypto_utils.h"
 #include "sec1210_frame.h"
 #include "seedkeeper.h"
-#include "crypto_utils.h"
 #include "seedkeeper_sc.h"
 
 #include <stdio.h>
@@ -53,9 +53,9 @@ static void test_slot_status_frame(void) {
   sec1210_parser_t parser;
   sec1210_feed_t last;
   int ok = feed_all(expect_frame, sizeof(expect_frame), &parser, &last);
-  expect("parse slot status",
-         ok && last == SEC1210_FEED_FRAME && parser.have == 10 &&
-             memcmp(parser.ccid, ccid, 10) == 0);
+  expect("parse slot status", ok && last == SEC1210_FEED_FRAME &&
+                                  parser.have == 10 &&
+                                  memcmp(parser.ccid, ccid, 10) == 0);
 }
 
 static void test_nak_and_prefix(void) {
@@ -136,15 +136,16 @@ static void test_seedkeeper(void) {
   n = seedkeeper_apdu_verify_pin(pin, 4, apdu, sizeof(apdu));
   expect("verify pin", n == 9 && apdu[1] == 0x42 && apdu[4] == 4 &&
                            memcmp(apdu + 5, pin, 4) == 0);
-  expect("pin too short", seedkeeper_apdu_verify_pin(pin, 3, apdu, sizeof(apdu)) == 0);
+  expect("pin too short",
+         seedkeeper_apdu_verify_pin(pin, 3, apdu, sizeof(apdu)) == 0);
 
   n = seedkeeper_apdu_export(0x0007, SEEDKEEPER_P2_INIT, apdu, sizeof(apdu));
   const uint8_t exp[] = {0xB0, 0xA2, 0x01, 0x01, 0x02, 0x00, 0x07};
   expect("export", n == 7 && memcmp(apdu, exp, 7) == 0);
 
-  uint8_t hdr[15 + 4] = {0x00, 0x07, 0x30, 0x01, 0x01, 0x00, 0x00, 0x00,
-                         0xAA, 0xBB, 0xCC, 0xDD, 0x00, 0x00, 0x04, 'm',
-                         'a',  'i',  'n'};
+  uint8_t hdr[15 + 4] = {0x00, 0x07, 0x30, 0x01, 0x01, 0x00, 0x00,
+                         0x00, 0xAA, 0xBB, 0xCC, 0xDD, 0x00, 0x00,
+                         0x04, 'm',  'a',  'i',  'n'};
   seedkeeper_header_t header;
   expect("header", seedkeeper_header_parse(hdr, sizeof(hdr), &header) &&
                        header.id == 7 && header.type == SEEDKEEPER_TYPE_BIP39 &&
@@ -152,17 +153,15 @@ static void test_seedkeeper(void) {
                        header.fingerprint[0] == 0xAA &&
                        strcmp(header.label, "main") == 0);
   hdr[14] = 80;
-  expect("label too long",
-         !seedkeeper_header_parse(hdr, sizeof(hdr), &header));
+  expect("label too long", !seedkeeper_header_parse(hdr, sizeof(hdr), &header));
 
-  const uint8_t st[] = {0x00, 0x03, 0x10, 0x00, 0x0F, 0x00, 0x00, 0x0A,
-                        0x00, 0x04};
+  const uint8_t st[] = {0x00, 0x03, 0x10, 0x00, 0x0F,
+                        0x00, 0x00, 0x0A, 0x00, 0x04};
   seedkeeper_status_t status_out;
   expect("status parse",
          seedkeeper_status_parse(st, sizeof(st), &status_out) &&
              status_out.nb_secrets == 3 && status_out.total_memory == 0x1000 &&
-             status_out.free_memory == 0x0F00 &&
-             status_out.nb_logs_avail == 4);
+             status_out.free_memory == 0x0F00 && status_out.nb_logs_avail == 4);
 
   uint8_t digest[32] = {0xAA, 0xBB, 0xCC, 0xDD};
   uint8_t fp[4] = {0xAA, 0xBB, 0xCC, 0xDD};
@@ -200,8 +199,8 @@ static void test_setup(void) {
                             sizeof(apdu));
   /* Walk the layout the applet's setup() parses. */
   size_t at = 5;
-  bool ok = n == 5 + 46 && apdu[0] == 0xB0 && apdu[1] == 0x2A &&
-            apdu[2] == 0 && apdu[3] == 0 && apdu[4] == n - 5;
+  bool ok = n == 5 + 46 && apdu[0] == 0xB0 && apdu[1] == 0x2A && apdu[2] == 0 &&
+            apdu[3] == 0 && apdu[4] == n - 5;
   ok = ok && apdu[at] == 8 && memcmp(apdu + at + 1, "Muscle00", 8) == 0;
   at += 9;
   ok = ok && apdu[at] == SEEDKEEPER_SETUP_PIN_TRIES &&
@@ -223,15 +222,13 @@ static void test_setup(void) {
   memset(pin16, '7', sizeof(pin16));
   expect("setup pin 16", seedkeeper_apdu_setup(pin16, 16, puk, sizeof(puk),
                                                apdu, sizeof(apdu)) == 61);
-  expect("setup pin too short",
-         seedkeeper_apdu_setup(pin, 3, puk, sizeof(puk), apdu, sizeof(apdu)) ==
-             0);
-  expect("setup pin too long", seedkeeper_apdu_setup(pin16, 17, puk,
-                                                     sizeof(puk), apdu,
-                                                     sizeof(apdu)) == 0);
-  expect("setup puk length",
-         seedkeeper_apdu_setup(pin, sizeof(pin), puk, 8, apdu, sizeof(apdu)) ==
-             0);
+  expect("setup pin too short", seedkeeper_apdu_setup(pin, 3, puk, sizeof(puk),
+                                                      apdu, sizeof(apdu)) == 0);
+  expect("setup pin too long",
+         seedkeeper_apdu_setup(pin16, 17, puk, sizeof(puk), apdu,
+                               sizeof(apdu)) == 0);
+  expect("setup puk length", seedkeeper_apdu_setup(pin, sizeof(pin), puk, 8,
+                                                   apdu, sizeof(apdu)) == 0);
   expect("setup small buffer",
          seedkeeper_apdu_setup(pin, sizeof(pin), puk, sizeof(puk), apdu, 50) ==
              0);
@@ -240,7 +237,8 @@ static void test_setup(void) {
 static void test_cards(void) {
   uint8_t list[SEEDKEEPER_CARDS_MAX * SEEDKEEPER_CARD_KEY_LEN];
   for (int i = 0; i < SEEDKEEPER_CARDS_MAX; i++) {
-    memset(list + i * SEEDKEEPER_CARD_KEY_LEN, 0x10 + i, SEEDKEEPER_CARD_KEY_LEN);
+    memset(list + i * SEEDKEEPER_CARD_KEY_LEN, 0x10 + i,
+           SEEDKEEPER_CARD_KEY_LEN);
     list[i * SEEDKEEPER_CARD_KEY_LEN] = (i % 2) ? 0x03 : 0x02;
   }
   uint8_t key[SEEDKEEPER_CARD_KEY_LEN];
@@ -264,19 +262,18 @@ static void test_cards(void) {
   for (int i = 0; i < SEEDKEEPER_CARD_KEY_LEN; i++)
     id_key[i] = (uint8_t)(i == 0 ? 0x02 : i * 7);
   char id[SEEDKEEPER_CARD_ID_LEN];
-  expect("card id",
-         seedkeeper_card_id(id_key, id, sizeof(id)) &&
-             strlen(id) == SEEDKEEPER_CARD_ID_LEN - 1 &&
-             strncmp(id, "0207 0E15 1C23", 14) == 0 && id[4] == ' ' &&
-             strcmp(id + strlen(id) - 2, "E0") == 0);
+  expect("card id", seedkeeper_card_id(id_key, id, sizeof(id)) &&
+                        strlen(id) == SEEDKEEPER_CARD_ID_LEN - 1 &&
+                        strncmp(id, "0207 0E15 1C23", 14) == 0 &&
+                        id[4] == ' ' && strcmp(id + strlen(id) - 2, "E0") == 0);
   expect("card id small buffer",
          !seedkeeper_card_id(id_key, id, SEEDKEEPER_CARD_ID_LEN - 1));
 }
 
 static void test_t1(void) {
-  const uint8_t atr[] = {0x3B, 0xDC, 0x18, 0xFF, 0x81, 0x91, 0xFE, 0x1F, 0xC3,
-                         0x80, 0x73, 0xC8, 0x21, 0x13, 0x66, 0x05, 0x03, 0x63,
-                         0x51, 0x00, 0x02, 0x50};
+  const uint8_t atr[] = {0x3B, 0xDC, 0x18, 0xFF, 0x81, 0x91, 0xFE, 0x1F,
+                         0xC3, 0x80, 0x73, 0xC8, 0x21, 0x13, 0x66, 0x05,
+                         0x03, 0x63, 0x51, 0x00, 0x02, 0x50};
   expect("seedkeeper atr is t1", sec1210_atr_is_t1(atr, sizeof(atr)));
   const uint8_t t0_atr[] = {0x3B, 0x00};
   expect("t0 atr is not t1", !sec1210_atr_is_t1(t0_atr, sizeof(t0_atr)));
@@ -288,7 +285,8 @@ static void test_t1(void) {
   uint8_t inf[4];
   size_t inf_len = 0;
   expect("ifs block",
-         n == 5 && sec1210_t1_check(block, n, &pcb, inf, sizeof(inf), &inf_len) &&
+         n == 5 &&
+             sec1210_t1_check(block, n, &pcb, inf, sizeof(inf), &inf_len) &&
              pcb == 0xC1 && inf_len == 1 && inf[0] == 0xFE);
   block[n - 1] ^= 0xFF;
   expect("ifs bad lrc",
@@ -311,7 +309,8 @@ static void test_t1(void) {
   expect("r-block with the wrong n(r)",
          !sec1210_t1_on_rblock(0x80, true, 1, 0, &tx, &resend) &&
              !sec1210_t1_on_rblock(0x90, false, 0, 0, &tx, &resend));
-  expect("not an r-block", !sec1210_t1_on_rblock(0xC3, true, 0, 0, &tx, &resend));
+  expect("not an r-block",
+         !sec1210_t1_on_rblock(0xC3, true, 0, 0, &tx, &resend));
 }
 
 static int hexeq(const uint8_t *got, size_t n, const char *hex) {
@@ -385,8 +384,7 @@ static void test_secure_channel(void) {
       "00112233445566778899aabb00000003002025003caac680c265517aca7d8a12ebfb"
       "9791926e4920682c82cc8b726643b797001457202f1513a7aac10a530978f3a12f2d"
       "bec47fc4";
-  expect("seal counter 3",
-         n == strlen(frame3) / 2 && hexeq(frame, n, frame3));
+  expect("seal counter 3", n == strlen(frame3) / 2 && hexeq(frame, n, frame3));
   expect("open rejects a replayed reply",
          !seedkeeper_sc_open(&sc, old_reply, sizeof(old_reply), opened,
                              sizeof(opened), &opened_len));
@@ -406,10 +404,9 @@ static void test_secure_channel(void) {
   uint8_t x[32];
   const uint8_t *sig = NULL;
   size_t sig_len = 0;
-  expect("parse init", seedkeeper_sc_parse_init(init, sizeof(init), x, &sig,
-                                                &sig_len) &&
-                           memcmp(x, init + 2, 32) == 0 && sig_len == 2 &&
-                           sig[0] == 0x30);
+  expect("parse init",
+         seedkeeper_sc_parse_init(init, sizeof(init), x, &sig, &sig_len) &&
+             memcmp(x, init + 2, 32) == 0 && sig_len == 2 && sig[0] == 0x30);
   init[0] = 0x00;
   init[1] = 0x21;
   expect("parse init rejects non-32 x",
@@ -463,8 +460,8 @@ static void test_secret_decode(void) {
   expect("decode mnemonic",
          seedkeeper_secret_decode(SEEDKEEPER_TYPE_BIP39, 0, mnemonic,
                                   sizeof(mnemonic), &form, &material,
-                                  &material_len, &pass, &pass_len) ==
-                 SEEDKEEPER_DECODE_OK &&
+                                  &material_len, &pass,
+                                  &pass_len) == SEEDKEEPER_DECODE_OK &&
              form == SEEDKEEPER_SECRET_MNEMONIC && material_len == 4 &&
              pass_len == 3 && memcmp(pass, "abc", 3) == 0);
 
@@ -472,30 +469,28 @@ static void test_secret_decode(void) {
   memset(entropy + 7, 0x5A, 16);
   entropy[23] = 0;
   expect("decode bip39 entropy",
-         seedkeeper_secret_decode(SEEDKEEPER_TYPE_MASTER_SEED,
-                                  SEEDKEEPER_SUBTYPE_BIP39, entropy,
-                                  sizeof(entropy), &form, &material,
-                                  &material_len, &pass, &pass_len) ==
-                 SEEDKEEPER_DECODE_OK &&
+         seedkeeper_secret_decode(
+             SEEDKEEPER_TYPE_MASTER_SEED, SEEDKEEPER_SUBTYPE_BIP39, entropy,
+             sizeof(entropy), &form, &material, &material_len, &pass,
+             &pass_len) == SEEDKEEPER_DECODE_OK &&
              form == SEEDKEEPER_SECRET_ENTROPY && material_len == 16 &&
              material[0] == 0x5A && pass_len == 0);
 
   entropy[5] = 1;
   expect("decode rejects other wordlist",
-         seedkeeper_secret_decode(SEEDKEEPER_TYPE_MASTER_SEED,
-                                  SEEDKEEPER_SUBTYPE_BIP39, entropy,
-                                  sizeof(entropy), &form, &material,
-                                  &material_len, &pass, &pass_len) ==
-             SEEDKEEPER_DECODE_WORDLIST);
+         seedkeeper_secret_decode(
+             SEEDKEEPER_TYPE_MASTER_SEED, SEEDKEEPER_SUBTYPE_BIP39, entropy,
+             sizeof(entropy), &form, &material, &material_len, &pass,
+             &pass_len) == SEEDKEEPER_DECODE_WORDLIST);
 
   const uint8_t chunk[] = {0x00, 0x02, 0xAA, 0xBB, 0x00, 0x01, 0xCC};
   const uint8_t *part = NULL;
   size_t part_len = 0;
   bool last = false;
-  expect("export chunk last",
-         seedkeeper_export_chunk(chunk, sizeof(chunk), &part, &part_len,
-                                 &last) &&
-             part_len == 2 && part[0] == 0xAA && last);
+  expect(
+      "export chunk last",
+      seedkeeper_export_chunk(chunk, sizeof(chunk), &part, &part_len, &last) &&
+          part_len == 2 && part[0] == 0xAA && last);
   expect("export chunk more",
          seedkeeper_export_chunk(chunk, 4, &part, &part_len, &last) &&
              part_len == 2 && !last);
@@ -506,7 +501,8 @@ static void test_secret_decode(void) {
                                     sizeof(pin_apdu)) == 9 &&
              pin_apdu[5] == '0');
   int tries = -1;
-  expect("pin tries", seedkeeper_pin_tries_left(0x63, 0xC2, &tries) && tries == 2);
+  expect("pin tries",
+         seedkeeper_pin_tries_left(0x63, 0xC2, &tries) && tries == 2);
   expect("pin blocked is not tries",
          !seedkeeper_pin_tries_left(0x9C, 0x0C, &tries));
 }
@@ -528,19 +524,17 @@ static void test_secret_import(void) {
   size_t mat_len = 0;
   size_t pass_len = 0;
   expect("encode decodes",
-         seedkeeper_secret_decode(SEEDKEEPER_TYPE_MASTER_SEED,
-                                  SEEDKEEPER_SUBTYPE_BIP39, body, n, &form, &mat,
-                                  &mat_len, &pass, &pass_len) ==
-                 SEEDKEEPER_DECODE_OK &&
+         seedkeeper_secret_decode(
+             SEEDKEEPER_TYPE_MASTER_SEED, SEEDKEEPER_SUBTYPE_BIP39, body, n,
+             &form, &mat, &mat_len, &pass, &pass_len) == SEEDKEEPER_DECODE_OK &&
              form == SEEDKEEPER_SECRET_ENTROPY && mat_len == 16 &&
              memcmp(mat, entropy, 16) == 0 && pass_len == 0);
   expect("pad block", seedkeeper_padded_secret_size(16) == 32);
   expect("pad tail", seedkeeper_padded_secret_size(n) == 96);
   expect("empty label rejected",
-         seedkeeper_import_header(SEEDKEEPER_TYPE_MASTER_SEED,
-                                  SEEDKEEPER_SUBTYPE_BIP39,
-                                  SEEDKEEPER_EXPORT_ALLOWED, "", body,
-                                  sizeof(body)) == 0);
+         seedkeeper_import_header(
+             SEEDKEEPER_TYPE_MASTER_SEED, SEEDKEEPER_SUBTYPE_BIP39,
+             SEEDKEEPER_EXPORT_ALLOWED, "", body, sizeof(body)) == 0);
 
   uint8_t header[32];
   size_t h = seedkeeper_import_header(
@@ -589,8 +583,8 @@ static void test_password_encode(void) {
   size_t n = strlen(pass);
   size_t len = seedkeeper_secret_encode_password((const uint8_t *)pass, n, out,
                                                  sizeof(out));
-  expect("password encode", len == 1 + n && out[0] == n &&
-                                memcmp(out + 1, pass, n) == 0);
+  expect("password encode",
+         len == 1 + n && out[0] == n && memcmp(out + 1, pass, n) == 0);
   expect("password round trip",
          seedkeeper_password_decode(out, len, &pw, &pw_len) ==
                  SEEDKEEPER_DECODE_OK &&
@@ -607,24 +601,22 @@ static void test_password_encode(void) {
   big[3] = 0;
   expect("password NUL",
          seedkeeper_secret_encode_password(big, 10, out, sizeof(out)) == 0);
-  expect("password small buffer",
-         seedkeeper_secret_encode_password((const uint8_t *)pass, n, out, n) ==
-             0);
+  expect("password small buffer", seedkeeper_secret_encode_password(
+                                      (const uint8_t *)pass, n, out, n) == 0);
 }
 
 static void test_password_decode(void) {
   const uint8_t plain[] = {0x02, 'h', 'i'};
   const uint8_t *password = NULL;
   size_t n = 0;
-  expect("password",
-         seedkeeper_password_decode(plain, sizeof(plain), &password, &n) ==
-             SEEDKEEPER_DECODE_OK &&
-             n == 2 && password[0] == 'h' && password[1] == 'i');
+  expect("password", seedkeeper_password_decode(plain, sizeof(plain), &password,
+                                                &n) == SEEDKEEPER_DECODE_OK &&
+                         n == 2 && password[0] == 'h' && password[1] == 'i');
 
   const uint8_t full[] = {0x02, 'h', 'i', 0x02, 'a', 'b', 0x02, 'c', 'd'};
   expect("password with login and url",
          seedkeeper_password_decode(full, sizeof(full), &password, &n) ==
-             SEEDKEEPER_DECODE_OK &&
+                 SEEDKEEPER_DECODE_OK &&
              n == 2 && password[0] == 'h');
 
   const uint8_t empty[] = {0x00};
@@ -658,8 +650,7 @@ static void test_password_decode(void) {
   expect("secure-only masterseed can be deleted",
          seedkeeper_can_delete(&header));
   header.type = SEEDKEEPER_TYPE_PASSWORD;
-  expect("secure-only password can be deleted",
-         seedkeeper_can_delete(&header));
+  expect("secure-only password can be deleted", seedkeeper_can_delete(&header));
 }
 
 static void test_descriptor_secret(void) {
@@ -750,10 +741,9 @@ static void test_der_rs(void) {
                                  all_bytes(s, 32, 0x82));
 
   n = make_der(sig, 31, 0x11, 31, 0x22);
-  expect("der short r and s",
-         seedkeeper_sc_der_rs(sig, n, r, s) && r[0] == 0 &&
-             all_bytes(r + 1, 31, 0x11) && s[0] == 0 &&
-             all_bytes(s + 1, 31, 0x22));
+  expect("der short r and s", seedkeeper_sc_der_rs(sig, n, r, s) && r[0] == 0 &&
+                                  all_bytes(r + 1, 31, 0x11) && s[0] == 0 &&
+                                  all_bytes(s + 1, 31, 0x22));
 
   n = make_der(sig, 32, 0x11, 33, 0x82);
   sig[6 + 32] = 0x01;

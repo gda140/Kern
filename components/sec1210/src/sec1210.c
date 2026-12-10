@@ -95,8 +95,8 @@ sec1210_err_t sec1210_init(void) {
       .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
       .source_clk = UART_SCLK_DEFAULT,
   };
-  esp_err_t err = uart_driver_install(SEC1210_UART, SEC1210_MAX_FRAME, 0, 0,
-                                      NULL, 0);
+  esp_err_t err =
+      uart_driver_install(SEC1210_UART, SEC1210_MAX_FRAME, 0, 0, NULL, 0);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "uart install failed: %s", esp_err_to_name(err));
     return SEC1210_ERR_IO;
@@ -177,7 +177,8 @@ static sec1210_err_t transact(const uint8_t *ccid, size_t ccid_len,
         finished = false;
         break;
       }
-      /* A stray byte or a bad LRC must not drop the real answer that follows. */
+      /* A stray byte or a bad LRC must not drop the real answer that follows.
+       */
       if (feed != SEC1210_FEED_FRAME) {
         result = SEC1210_ERR_PROTO;
         continue;
@@ -235,8 +236,8 @@ static uint32_t ccid_length(const uint8_t *msg) {
          ((uint32_t)msg[4] << 24);
 }
 
-static sec1210_err_t exchange(const uint8_t *cmd, size_t cmd_len, uint8_t expect,
-                              uint8_t *resp, size_t *resp_len,
+static sec1210_err_t exchange(const uint8_t *cmd, size_t cmd_len,
+                              uint8_t expect, uint8_t *resp, size_t *resp_len,
                               uint32_t timeout_ms) {
   if (!s_open)
     return SEC1210_ERR_IO;
@@ -286,9 +287,8 @@ sec1210_err_t sec1210_slot_status(sec1210_card_t *card) {
   if (!s_open)
     return SEC1210_ERR_IO;
   uint8_t seq = cmd[6];
-  sec1210_err_t err =
-      transact(cmd, cmd_len, SEC1210_CCID_SLOT, raw, sizeof(raw), &raw_len,
-               SEC1210_EXCHANGE_MS);
+  sec1210_err_t err = transact(cmd, cmd_len, SEC1210_CCID_SLOT, raw,
+                               sizeof(raw), &raw_len, SEC1210_EXCHANGE_MS);
   s_seq++;
   if (err != SEC1210_OK) {
     wipe(raw, sizeof(raw));
@@ -359,14 +359,15 @@ sec1210_err_t sec1210_power_off(void) {
 }
 
 static sec1210_err_t xfr_block(const uint8_t *data, size_t data_len,
-                               uint8_t *resp, size_t resp_cap, size_t *resp_len) {
+                               uint8_t *resp, size_t resp_cap,
+                               size_t *resp_len) {
   uint8_t cmd[SEC1210_MAX_CCID];
   size_t cmd_len = sec1210_ccid_xfr(s_seq, data, data_len, cmd, sizeof(cmd));
   if (cmd_len == 0)
     return SEC1210_ERR_ARG;
   *resp_len = resp_cap;
-  sec1210_err_t err = exchange(cmd, cmd_len, SEC1210_CCID_DATA, resp, resp_len,
-                               SEC1210_XFR_MS);
+  sec1210_err_t err =
+      exchange(cmd, cmd_len, SEC1210_CCID_DATA, resp, resp_len, SEC1210_XFR_MS);
   wipe(cmd, sizeof(cmd));
   return err;
 }
@@ -423,9 +424,9 @@ static sec1210_err_t finish_apdu(uint8_t *resp, size_t resp_cap, size_t got,
   return SEC1210_OK;
 }
 
-static sec1210_err_t t1_apdu(const uint8_t *apdu, size_t apdu_len, uint8_t *resp,
-                             size_t resp_cap, size_t *resp_len, uint8_t *sw1,
-                             uint8_t *sw2) {
+static sec1210_err_t t1_apdu(const uint8_t *apdu, size_t apdu_len,
+                             uint8_t *resp, size_t resp_cap, size_t *resp_len,
+                             uint8_t *sw1, uint8_t *sw2) {
   if (apdu_len > 254)
     return SEC1210_ERR_ARG;
   sec1210_err_t err = t1_ifsd();
@@ -450,7 +451,8 @@ static sec1210_err_t t1_apdu(const uint8_t *apdu, size_t apdu_len, uint8_t *resp
       return err;
     }
     if ((pcb & 0xC0) == 0xC0) {
-      if ((pcb & 0x20) == 0 && (pcb & 0x1F) == 0x03 && inf_len <= sizeof(held)) {
+      if ((pcb & 0x20) == 0 && (pcb & 0x1F) == 0x03 &&
+          inf_len <= sizeof(held)) {
         memcpy(held, inf, inf_len);
         held_len = inf_len;
         tx_pcb = 0xE3;
