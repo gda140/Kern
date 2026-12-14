@@ -10,7 +10,9 @@
 #include "core/key.h"
 #include "core/kef.h"
 #include "core/wallet.h"
+#include "pages/home/bip85.h"
 #include "pages/home/home.h"
+#include "pages/home/mnemonic_xor.h"
 #include "pages/home/backup/mnemonic_qr.h"
 #include "pages/login/login.h"
 #include "pages/shared/kef_encrypt_page.h"
@@ -284,6 +286,10 @@ int main(void) {
   assert(ui_nav_depth() == 1);
 
   mnemonic_qr_page_create(lv_screen_active(), unexpected_callback);
+  bip85_page_create(lv_screen_active(), unexpected_callback,
+                    unexpected_callback);
+  mnemonic_xor_page_create(lv_screen_active(), unexpected_callback,
+                           unexpected_callback);
   kef_encrypt_page_create(lv_screen_active(), unexpected_callback, NULL,
                           (const uint8_t *)mnemonic, strlen(mnemonic), "test", true);
   session_lock_init();
@@ -297,6 +303,20 @@ int main(void) {
   assert_no_copies();
   session_cleanup_run(); /* Repeat cleanup must be harmless. */
   screensaver_destroy();
+
+  /* Mnemonic XOR picker teardown with a high-entropy active mnemonic. */
+  static const char xor_mnemonic[] =
+      "abuse boss fly battle rubber wasp afraid hamster guide essence vibrant "
+      "tattoo";
+  assert(key_load_from_mnemonic(xor_mnemonic, NULL, false));
+  uint32_t children = lv_obj_get_child_count(lv_screen_active());
+  mnemonic_xor_page_create(lv_screen_active(), unexpected_callback,
+                           unexpected_callback);
+  assert(lv_obj_get_child_count(lv_screen_active()) > children);
+  session_cleanup_run();
+  assert(lv_obj_get_child_count(lv_screen_active()) == children);
+  key_unload();
+  lv_obj_clean(lv_screen_active());
 
   /* A second timeout while already locked must discard PIN entry too. */
   pin_page_create(lv_screen_active(), PIN_PAGE_UNLOCK, unexpected_callback, NULL);

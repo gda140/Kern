@@ -4,6 +4,7 @@
 #include "kern_wally.h"
 #include "secure_memory.h"
 #include <esp_log.h>
+#include <mbedtls/base64.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -342,4 +343,228 @@ bool key_get_bip85_mnemonic(uint32_t num_words, uint32_t index,
   if (!key_loaded || !master_key)
     return false;
   return key_bip85_mnemonic(master_key, num_words, index, mnemonic_out);
+}
+
+#define BIP85_PURPOSE (BIP32_INITIAL_HARDENED_CHILD | 83696968U)
+#define BIP85_APP_PWD_BASE64 (BIP32_INITIAL_HARDENED_CHILD | 707764U)
+static const unsigned char BIP85_HMAC_KEY[] = "bip-entropy-from-k";
+
+bool key_bip85_base64_password(const struct ext_key *master, uint32_t pwd_len,
+                               uint32_t index, char *password_out,
+                               size_t password_out_size) {
+  if (password_out && password_out_size > 0)
+    password_out[0] = '\0';
+  if (!master || !password_out || pwd_len < KEY_BIP85_PWD_MIN_LEN ||
+      pwd_len > KEY_BIP85_PWD_MAX_LEN || password_out_size < pwd_len + 1 ||
+      (index & BIP32_INITIAL_HARDENED_CHILD))
+    return false;
+
+  const uint32_t path[4] = {
+      BIP85_PURPOSE,
+      BIP85_APP_PWD_BASE64,
+      pwd_len | BIP32_INITIAL_HARDENED_CHILD,
+      index | BIP32_INITIAL_HARDENED_CHILD,
+  };
+  struct ext_key derived;
+  unsigned char entropy[HMAC_SHA512_LEN];
+  unsigned char b64[((HMAC_SHA512_LEN + 2) / 3) * 4 + 1];
+  size_t b64_len = 0;
+
+  bool ok =
+      bip32_key_from_parent_path(master, path, 4,
+                                 BIP32_FLAG_KEY_PRIVATE | BIP32_FLAG_SKIP_HASH,
+                                 &derived) == WALLY_OK &&
+      wally_hmac_sha512(BIP85_HMAC_KEY, sizeof(BIP85_HMAC_KEY) - 1,
+                        derived.priv_key + 1, sizeof(derived.priv_key) - 1,
+                        entropy, sizeof(entropy)) == WALLY_OK &&
+      mbedtls_base64_encode(b64, sizeof(b64), &b64_len, entropy,
+                            sizeof(entropy)) == 0 &&
+      b64_len >= pwd_len;
+  if (ok) {
+    memcpy(password_out, b64, pwd_len);
+    password_out[pwd_len] = '\0';
+  }
+  secure_memzero(&derived, sizeof(derived));
+  secure_memzero(entropy, sizeof(entropy));
+  secure_memzero(b64, sizeof(b64));
+  return ok;
+}
+
+bool key_get_bip85_base64_password(uint32_t pwd_len, uint32_t index,
+                                   char *password_out,
+                                   size_t password_out_size) {
+  if (password_out && password_out_size > 0)
+    password_out[0] = '\0';
+  if (!key_loaded || !master_key)
+    return false;
+  return key_bip85_base64_password(master_key, pwd_len, index, password_out,
+                                   password_out_size);
+}
+
+#define MAX_BIP39_WORDS 24
+
+typedef struct {
+  const char *ptr;
+  size_t len;
+} word_span_t;
+
+static size_t split_mnemonic_spans(const char *mnemonic, word_span_t *spans,
+                                   size_t max_spans) {
+  if (!mnemonic)
+    return 0;
+
+  size_t count = 0;
+  const char *p = mnemonic;
+  while (*p) {
+    while (*p == ' ')
+      p++;
+    if (!*p)
+      break;
+    const char *start = p;
+    while (*p && *p != ' ')
+      p++;
+    if (spans && count < max_spans) {
+      spans[count].ptr = start;
+      spans[count].len = (size_t)(p - start);
+    }
+    count++;
+  }
+  return count;
+}
+
+bool key_mnemonic_has_poor_entropy(const char *mnemonic) {
+  word_span_t words[MAX_BIP39_WORDS];
+  size_t count = split_mnemonic_spans(mnemonic, words, MAX_BIP39_WORDS);
+  if (count == 0 || count > MAX_BIP39_WORDS)
+    return true;
+
+  for (size_t i = 0; i < count; i++) {
+    size_t occurrences = 1;
+    for (size_t j = i + 1; j < count; j++) {
+      if (words[i].len == words[j].len &&
+          memcmp(words[i].ptr, words[j].ptr, words[i].len) == 0) {
+        occurrences++;
+        if (occurrences > KEY_MNEMONIC_MAX_WORD_OCCURRENCES)
+          return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool key_loaded_mnemonic_has_poor_entropy(void) {
+  if (!key_loaded || !stored_mnemonic)
+    return true;
+  return key_mnemonic_has_poor_entropy(stored_mnemonic);
+}
+
+bool key_get_mnemonic_word_count(size_t *word_count_out) {
+  if (word_count_out)
+    *word_count_out = 0;
+  if (!key_loaded || !stored_mnemonic || !word_count_out)
+    return false;
+
+  size_t count = split_mnemonic_spans(stored_mnemonic, NULL, 0);
+  if (count == 0)
+    return false;
+  *word_count_out = count;
+  return true;
+}
+
+static key_xor_status_t decode_mnemonic_entropy(const char *mnemonic,
+                                                unsigned char *entropy_out,
+                                                size_t entropy_out_size,
+                                                size_t *entropy_len_out) {
+  size_t written = 0;
+  int ret = kern_bip39_mnemonic_to_bytes(NULL, mnemonic, entropy_out,
+                                         entropy_out_size, &written);
+  if (ret == WALLY_ENOMEM)
+    return KEY_XOR_ERR_MEMORY;
+  if (ret != WALLY_OK || written < BIP39_ENTROPY_LEN_128 ||
+      written > BIP39_ENTROPY_LEN_256)
+    return KEY_XOR_ERR_INVALID_MNEMONIC;
+  *entropy_len_out = written;
+  return KEY_XOR_OK;
+}
+
+key_xor_status_t key_xor_mnemonics(const char *mnemonic_a,
+                                   const char *mnemonic_b,
+                                   char **mnemonic_out) {
+  if (mnemonic_out)
+    *mnemonic_out = NULL;
+  if (!mnemonic_a || !mnemonic_b || !mnemonic_out)
+    return KEY_XOR_ERR_INVALID_MNEMONIC;
+
+  unsigned char entropy_a[BIP39_ENTROPY_MAX_LEN];
+  unsigned char entropy_b[BIP39_ENTROPY_MAX_LEN];
+  unsigned char entropy_out[BIP39_ENTROPY_MAX_LEN];
+  size_t len_a = 0;
+  size_t len_b = 0;
+  char *result = NULL;
+  key_xor_status_t status = KEY_XOR_OK;
+
+  status =
+      decode_mnemonic_entropy(mnemonic_a, entropy_a, sizeof(entropy_a), &len_a);
+  if (status != KEY_XOR_OK)
+    goto cleanup;
+
+  status =
+      decode_mnemonic_entropy(mnemonic_b, entropy_b, sizeof(entropy_b), &len_b);
+  if (status != KEY_XOR_OK)
+    goto cleanup;
+
+  if (len_a != len_b) {
+    status = KEY_XOR_ERR_LENGTH_MISMATCH;
+    goto cleanup;
+  }
+
+  if (key_mnemonic_has_poor_entropy(mnemonic_a)) {
+    status = KEY_XOR_ERR_POOR_ENTROPY_FIRST;
+    goto cleanup;
+  }
+
+  if (key_mnemonic_has_poor_entropy(mnemonic_b)) {
+    status = KEY_XOR_ERR_POOR_ENTROPY_SECOND;
+    goto cleanup;
+  }
+
+  for (size_t i = 0; i < len_a; i++)
+    entropy_out[i] = entropy_a[i] ^ entropy_b[i];
+
+  int ret = kern_bip39_mnemonic_from_bytes(NULL, entropy_out, len_a, &result);
+  if (ret == WALLY_ENOMEM) {
+    status = KEY_XOR_ERR_MEMORY;
+    goto cleanup;
+  }
+  if (ret != WALLY_OK || !result) {
+    status = KEY_XOR_ERR_INVALID_MNEMONIC;
+    goto cleanup;
+  }
+
+  if (key_mnemonic_has_poor_entropy(result)) {
+    wally_free_string(result);
+    result = NULL;
+    status = KEY_XOR_ERR_POOR_ENTROPY_RESULT;
+    goto cleanup;
+  }
+
+  *mnemonic_out = result;
+  result = NULL;
+
+cleanup:
+  if (result)
+    wally_free_string(result);
+  secure_memzero(entropy_a, sizeof(entropy_a));
+  secure_memzero(entropy_b, sizeof(entropy_b));
+  secure_memzero(entropy_out, sizeof(entropy_out));
+  return status;
+}
+
+key_xor_status_t key_xor_with_loaded_mnemonic(const char *other_mnemonic,
+                                              char **mnemonic_out) {
+  if (mnemonic_out)
+    *mnemonic_out = NULL;
+  if (!key_loaded || !stored_mnemonic)
+    return KEY_XOR_ERR_INVALID_MNEMONIC;
+  return key_xor_mnemonics(stored_mnemonic, other_mnemonic, mnemonic_out);
 }

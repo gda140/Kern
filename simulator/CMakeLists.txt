@@ -310,6 +310,7 @@ set(APP_PAGE_SOURCES
     ${APP_PAGES_DIR}/home/home.c
     ${APP_PAGES_DIR}/home/advanced_tools.c
     ${APP_PAGES_DIR}/home/bip85.c
+    ${APP_PAGES_DIR}/home/mnemonic_xor.c
     ${APP_PAGES_DIR}/home/addresses.c
     ${APP_PAGES_DIR}/home/public_key.c
     ${APP_PAGES_DIR}/home/backup/backup_menu.c
@@ -568,6 +569,18 @@ set_property(TARGET kern_simulator PROPERTY SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/main_sim.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/secure_memory/secure_memory.c"
     $<TARGET_OBJECTS:kern_sim_runtime>)
+
+# Renders the main pages to PNG files; scripts/screenshots.sh runs it per board.
+add_executable(kern_sim_screenshots
+    src/screenshots.c
+    ../components/secure_memory/secure_memory.c
+    $<TARGET_OBJECTS:kern_sim_runtime>)
+foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES LINK_OPTIONS)
+    get_target_property(screenshots_${prop} kern_simulator ${prop})
+    if(screenshots_${prop})
+        set_property(TARGET kern_sim_screenshots PROPERTY ${prop} "${screenshots_${prop}}")
+    endif()
+endforeach()
 
 if(NOT APPLE)
     add_executable(kern_sim_cleanup

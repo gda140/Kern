@@ -48,6 +48,8 @@ static struct {
 
   void (*return_callback)(void);
   void (*success_callback)(void);
+  mnemonic_editor_select_cb_t select_callback;
+  const char *action_label;
 
   char entered_words[24][16];
   char original_words[24][16];
@@ -546,6 +548,18 @@ static void verify_done(bool verified) {
 static void load_btn_cb(lv_event_t *e) {
   (void)e;
 
+  /* XOR and the other pickers confirm a mnemonic without loading it. */
+  if (s.select_callback) {
+    char mnemonic[MAX_MNEMONIC_LEN];
+    if (!build_mnemonic(mnemonic))
+      return;
+    mnemonic_editor_page_hide();
+    mnemonic_editor_select_cb_t cb = s.select_callback;
+    (void)cb(mnemonic, mnemonic_editor_page_show);
+    secure_memzero(mnemonic, sizeof(mnemonic));
+    return;
+  }
+
   if (s.is_new_mnemonic) {
     char mnemonic[MAX_MNEMONIC_LEN];
     bool valid = build_mnemonic(mnemonic);
@@ -695,8 +709,12 @@ static void create_ui(void) {
   lv_obj_add_event_cb(s.load_btn, load_btn_cb, LV_EVENT_CLICKED, NULL);
 
   s.load_label = lv_label_create(s.load_btn);
-  lv_label_set_text(s.load_label,
-                    s.is_new_mnemonic ? "VERIFY MY WORDS" : "Load");
+  const char *label = "Load";
+  if (s.action_label)
+    label = s.action_label;
+  else if (s.is_new_mnemonic)
+    label = "VERIFY MY WORDS";
+  lv_label_set_text(s.load_label, label);
   lv_obj_center(s.load_label);
   theme_apply_button_label(s.load_label, false);
 
@@ -704,9 +722,11 @@ static void create_ui(void) {
     update_checksum_ui();
 }
 
-void mnemonic_editor_page_create(lv_obj_t *parent, void (*return_cb)(void),
-                                 void (*success_cb)(void), const char *mnemonic,
-                                 bool new_mnemonic) {
+static void create_editor_page(lv_obj_t *parent, void (*return_cb)(void),
+                               void (*success_cb)(void),
+                               mnemonic_editor_select_cb_t select_cb,
+                               const char *mnemonic, bool new_mnemonic,
+                               const char *action_label) {
   session_cleanup_register(mnemonic_editor_page_destroy);
   if (!parent)
     return;
@@ -714,6 +734,8 @@ void mnemonic_editor_page_create(lv_obj_t *parent, void (*return_cb)(void),
   secure_memzero(&s, sizeof(s));
   s.return_callback = return_cb;
   s.success_callback = success_cb;
+  s.select_callback = select_cb;
+  s.action_label = action_label;
   s.is_new_mnemonic = new_mnemonic;
   s.editing_word_index = -1;
 
@@ -732,6 +754,23 @@ void mnemonic_editor_page_create(lv_obj_t *parent, void (*return_cb)(void),
   s.current_mode = MODE_WORD_GRID;
   s.screen = theme_create_page_container(parent);
   create_ui();
+}
+
+void mnemonic_editor_page_create(lv_obj_t *parent, void (*return_cb)(void),
+                                 void (*success_cb)(void), const char *mnemonic,
+                                 bool new_mnemonic) {
+  create_editor_page(parent, return_cb, success_cb, NULL, mnemonic,
+                     new_mnemonic, NULL);
+}
+
+void mnemonic_editor_page_create_for_selection(
+    lv_obj_t *parent, void (*return_cb)(void),
+    mnemonic_editor_select_cb_t select_cb, const char *mnemonic,
+    const char *action_label) {
+  if (!select_cb)
+    return;
+  create_editor_page(parent, return_cb, NULL, select_cb, mnemonic, false,
+                     action_label);
 }
 
 void mnemonic_editor_page_show(void) {
