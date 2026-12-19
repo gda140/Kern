@@ -140,10 +140,7 @@ static void color_address_row(lv_obj_t *row, const ui_text_fit_t *fit,
 static void detail_back_cb(lv_event_t *e) {
   (void)e;
   ui_hide(s.detail_container);
-  if (s.detail_back_button) {
-    lv_obj_del(s.detail_back_button);
-    s.detail_back_button = NULL;
-  }
+  ui_delete_obj(&s.detail_back_button);
   ui_show(s.screen);
   ui_show(s.back_button);
   ui_show(s.settings_button);
@@ -162,10 +159,7 @@ static void show_address_detail(int index) {
   ui_hide(s.settings_button);
 
   // Recreate detail container each time
-  if (s.detail_container) {
-    lv_obj_del(s.detail_container);
-    s.detail_container = NULL;
-  }
+  ui_delete_obj(&s.detail_container);
 
   lv_obj_t *parent = lv_screen_active();
 
@@ -233,19 +227,13 @@ static void branch_cache_clear(void) {
   s.branch_of = NULL;
 }
 
-static void refresh_address_list(void) {
-  if (!s.address_list_container)
-    return;
-
-  lv_obj_clean(s.address_list_container);
-  s.stored_count = 0;
-
+static void fill_address_list(void) {
   if (s.address_offset == 0)
     lv_obj_add_state(s.prev_button, LV_STATE_DISABLED);
   else
     lv_obj_clear_state(s.prev_button, LV_STATE_DISABLED);
 
-  bool is_testnet = (wallet_get_network() == WALLET_NETWORK_TESTNET);
+  bool is_testnet = (wallet_get_network() != WALLET_NETWORK_MAINNET);
   uint32_t chain = s.show_change ? 1 : 0;
 
   const registry_entry_t *reg_entry = NULL;
@@ -354,6 +342,20 @@ static void refresh_address_list(void) {
   ss_chain_close(&ss_chain);
 }
 
+static void refresh_address_list(void) {
+  if (!s.address_list_container)
+    return;
+
+  lv_obj_clean(s.address_list_container);
+  s.stored_count = 0;
+  fill_address_list();
+  if (s.stored_count == 0) {
+    lv_obj_t *error = theme_create_label(s.address_list_container,
+                                         "Failed to derive addresses", false);
+    lv_obj_set_style_text_color(error, error_color(), 0);
+  }
+}
+
 static lv_obj_t *create_nav_button(lv_obj_t *parent, const char *text,
                                    lv_coord_t width, lv_event_cb_t cb) {
   lv_obj_t *btn = lv_btn_create(parent);
@@ -380,11 +382,14 @@ static void scan_not_found_cb(void) {
 }
 
 static void return_from_scan_cb(void) {
+  bool scanned = qr_scanner_has_completed_result();
   char *content = qr_scanner_get_completed_content();
   qr_scanner_page_destroy();
 
   if (!content) {
     addresses_page_show();
+    if (scanned)
+      dialog_show_error_timeout("Could not read the QR code", NULL, 0);
     return;
   }
 
@@ -519,16 +524,11 @@ void addresses_page_destroy(void) {
   // (under s.screen) is deleted below.
   wallet_source_picker_destroy(s.picker);
 
-  if (s.detail_back_button)
-    lv_obj_del(s.detail_back_button);
-  if (s.detail_container)
-    lv_obj_del(s.detail_container);
-  if (s.back_button)
-    lv_obj_del(s.back_button);
-  if (s.settings_button)
-    lv_obj_del(s.settings_button);
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.detail_back_button);
+  ui_delete_obj(&s.detail_container);
+  ui_delete_obj(&s.back_button);
+  ui_delete_obj(&s.settings_button);
+  ui_delete_obj(&s.screen);
 
   branch_cache_clear();
   address_checker_destroy();

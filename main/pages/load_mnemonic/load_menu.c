@@ -101,6 +101,7 @@ static void success_from_kef_decrypt_cb(const uint8_t *data, size_t len) {
 
 static void return_from_qr_scanner_cb(void) {
   size_t content_len = 0;
+  bool scanned = qr_scanner_has_completed_result();
   char *scanned_content =
       qr_scanner_get_completed_content_with_len(&content_len);
 
@@ -129,6 +130,8 @@ static void return_from_qr_scanner_cb(void) {
     SECURE_FREE_BUFFER(scanned_content, content_len);
   } else {
     load_menu_page_show();
+    if (scanned)
+      dialog_show_error_timeout("Could not read the QR code", NULL, 0);
   }
 }
 
@@ -151,10 +154,7 @@ static void destroy_manual_method_menu(void) {
     ui_menu_destroy(manual_method_menu);
     manual_method_menu = NULL;
   }
-  if (manual_method_screen) {
-    lv_obj_del(manual_method_screen);
-    manual_method_screen = NULL;
-  }
+  ui_delete_obj(&manual_method_screen);
 }
 
 static void success_from_manual_input_cb(void) {
@@ -386,10 +386,7 @@ void load_menu_page_destroy(void) {
     ui_menu_destroy(load_menu);
     load_menu = NULL;
   }
-  if (load_menu_screen) {
-    lv_obj_del(load_menu_screen);
-    load_menu_screen = NULL;
-  }
+  ui_delete_obj(&load_menu_screen);
   return_callback = NULL;
   select_callback = NULL;
   required_word_count = 0;

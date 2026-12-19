@@ -14,7 +14,6 @@
 #include "../../core/message_sign.h"
 #include "../../core/payload_classify.h"
 #include "../../core/psbt.h"
-#include "../../core/wallet.h"
 #include "../../qr/parser.h"
 #include "../../ui/dialog.h"
 #include "../../ui/oneshot.h"
@@ -22,6 +21,7 @@
 #include "../../utils/secure_mem.h"
 #include "../../utils/session_cleanup.h"
 #include "../../utils/text_file.h"
+#include "../bip_flow/bip_flow.h"
 #include "../load_descriptor_storage.h"
 #include "../shared/address_checker.h"
 #include "../shared/descriptor_loader.h"
@@ -59,12 +59,7 @@ void scan_defer_with_progress(const char *title, const char *text,
 static void scan_kef_return_cb(void);
 static void scan_kef_success_cb(const uint8_t *data, size_t len);
 
-void scan_dismiss_progress(void) {
-  if (scan_ctx.progress_dialog) {
-    lv_obj_del(scan_ctx.progress_dialog);
-    scan_ctx.progress_dialog = NULL;
-  }
-}
+void scan_dismiss_progress(void) { ui_delete_obj(&scan_ctx.progress_dialog); }
 
 // Classify an already-assembled blob and route it to the matching review
 // screen. Shared by the QR scanner and the SD-card loader, so it must not touch
@@ -74,6 +69,14 @@ void scan_dismiss_progress(void) {
 static void finish_dispatch(char *qr_content, size_t qr_content_len,
                             bool parse_success, int detected_format) {
   scan_ctx.is_message_sign = false;
+
+  if (!parse_success && qr_content &&
+      bip_flow_can_handle((const uint8_t *)qr_content, qr_content_len)) {
+    bip_flow_start(lv_screen_active(), (const uint8_t *)qr_content,
+                   qr_content_len, scan_ctx.return_cb);
+    free(qr_content);
+    return;
+  }
 
   // Layer 2: plaintext/binary heuristics — classify in core/payload_classify
   if (!parse_success && qr_content) {
@@ -110,21 +113,11 @@ static void finish_dispatch(char *qr_content, size_t qr_content_len,
       SECURE_FREE_STRING(qr_content);
       return;
 
-    case PAYLOAD_KIND_ADDRESS: {
-      bool addr_is_mainnet = (c.address_network == PAYLOAD_ADDRESS_MAINNET);
-      bool wallet_is_mainnet = (wallet_get_network() == WALLET_NETWORK_MAINNET);
+    case PAYLOAD_KIND_ADDRESS:
       payload_classify_free(&c);
-      if (addr_is_mainnet == wallet_is_mainnet) {
-        scan_handle_address(qr_content);
-      } else {
-        dialog_show_error_timeout(
-            addr_is_mainnet ? "Address is for Mainnet, wallet is on Testnet"
-                            : "Address is for Testnet, wallet is on Mainnet",
-            scan_ctx.return_cb, 3000);
-      }
+      scan_handle_address(qr_content);
       SECURE_FREE_STRING(qr_content);
       return;
-    }
 
     case PAYLOAD_KIND_MNEMONIC:
       payload_classify_free(&c);
@@ -163,8 +156,8 @@ static void finish_dispatch(char *qr_content, size_t qr_content_len,
       if (bip322_detect(scan_ctx.psbt)) {
         if (!bip322_parse(scan_ctx.psbt, scan_ctx.is_testnet,
                           &scan_ctx.bip322)) {
-          dialog_show_error_timeout("Invalid BIP322 message request",
-                                    scan_ctx.return_cb, 0);
+          scan_psbt_fail(SCAN_PSBT_INVALID, "Invalid BIP322 message request",
+                         scan_ctx.return_cb, 0);
           return;
         }
         scan_ctx.is_bip322 = true;
@@ -175,8 +168,30 @@ static void finish_dispatch(char *qr_content, size_t qr_content_len,
       scan_psbt_resume_review(true);
     }
   } else {
-    dialog_show_error_timeout("Unrecognized format", scan_ctx.return_cb, 0);
+    scan_psbt_fail(SCAN_PSBT_INVALID, "Unrecognized format", scan_ctx.return_cb,
+                   0);
   }
+}
+
+bool scan_psbt_report_failure(scan_psbt_failure_t failure,
+                              const char *message) {
+  scan_psbt_failed_cb_t cb = scan_ctx.psbt_failed_cb;
+  if (!cb)
+    return false;
+  void *user_data = scan_ctx.psbt_user_data;
+  scan_ctx.psbt_signed_cb = NULL;
+  scan_ctx.psbt_failed_cb = NULL;
+  scan_ctx.psbt_user_data = NULL;
+  scan_page_hide();
+  cb(failure, message, user_data);
+  return true;
+}
+
+void scan_psbt_fail(scan_psbt_failure_t failure, const char *message,
+                    void (*local_cb)(void), uint32_t timeout_ms) {
+  // Reported first: the caller's answer would cover the dialog
+  bool reported = scan_psbt_report_failure(failure, message);
+  dialog_show_error_timeout(message, reported ? NULL : local_cb, timeout_ms);
 }
 
 // Camera teardown plus payload parsing — for large PSBTs this can take over a
@@ -247,6 +262,15 @@ static void process_scan_result(void) {
     char bbqr_file_type = qr_scanner_get_bbqr_file_type();
     qr_content = qr_scanner_get_completed_content_with_len(&qr_content_len);
     if (qr_content && qr_content_len > 0) {
+      if (bbqr_file_type == 'B' &&
+          bip_flow_can_handle((const uint8_t *)qr_content, qr_content_len)) {
+        qr_scanner_page_hide();
+        qr_scanner_page_destroy();
+        bip_flow_start(lv_screen_active(), (const uint8_t *)qr_content,
+                       qr_content_len, scan_ctx.return_cb);
+        free(qr_content);
+        return;
+      }
       scan_psbt_cleanup();
       parse_success = psbt_parse_payload((const uint8_t *)qr_content,
                                          qr_content_len, &scan_ctx.psbt);
@@ -335,7 +359,7 @@ static void deferred_bip138_cb(lv_timer_t *timer) {
   (void)timer;
   char *descriptor = NULL;
   bool opened = bip138_backup_decrypt_any(pending_bip138, pending_bip138_len,
-                                          &descriptor, NULL);
+                                          &descriptor, NULL, NULL);
   free(pending_bip138);
   pending_bip138 = NULL;
   pending_bip138_len = 0;
@@ -373,6 +397,9 @@ void scan_load_content(lv_obj_t *parent, const uint8_t *data, size_t len,
   reset_export_context(save_dir, source_name);
   scan_ctx.return_cb = return_cb;
   scan_ctx.complete_cb = complete_cb;
+  scan_ctx.psbt_signed_cb = NULL;
+  scan_ctx.psbt_failed_cb = NULL;
+  scan_ctx.psbt_user_data = NULL;
   scan_ctx.screen = theme_create_page_container(parent);
 
   // A file may hold a serialized binary PSBT — try that first (mirroring the
@@ -399,6 +426,30 @@ void scan_load_content(lv_obj_t *parent, const uint8_t *data, size_t len,
                   FORMAT_NONE);
 }
 
+void scan_review_psbt(lv_obj_t *parent, const uint8_t *data, size_t len,
+                      void (*return_cb)(void), void (*complete_cb)(void),
+                      scan_psbt_signed_cb_t signed_cb,
+                      scan_psbt_failed_cb_t failed_cb, void *user_data) {
+  session_cleanup_register(scan_page_destroy);
+  if (!parent)
+    return;
+
+  reset_export_context(NULL, NULL);
+  scan_ctx.return_cb = return_cb;
+  scan_ctx.complete_cb = complete_cb;
+  scan_ctx.psbt_signed_cb = signed_cb;
+  scan_ctx.psbt_failed_cb = failed_cb;
+  scan_ctx.psbt_user_data = user_data;
+  // A request the scan page read is reviewed in that page's container
+  if (!scan_ctx.screen)
+    scan_ctx.screen = theme_create_page_container(parent);
+  scan_page_show();
+
+  scan_psbt_cleanup();
+  bool parsed = psbt_parse_payload(data, len, &scan_ctx.psbt);
+  finish_dispatch(NULL, len, parsed, FORMAT_NONE);
+}
+
 void scan_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   session_cleanup_register(scan_page_destroy);
   if (!parent || !key_is_loaded()) {
@@ -407,6 +458,9 @@ void scan_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 
   scan_ctx.return_cb = return_cb;
   scan_ctx.complete_cb = NULL;
+  scan_ctx.psbt_signed_cb = NULL;
+  scan_ctx.psbt_failed_cb = NULL;
+  scan_ctx.psbt_user_data = NULL;
   reset_export_context(NULL, NULL);
 
   scan_ctx.screen = theme_create_page_container(parent);
@@ -442,11 +496,11 @@ void scan_page_destroy(void) {
 
   scan_ctx.info_container = NULL;
 
-  if (scan_ctx.screen) {
-    lv_obj_del(scan_ctx.screen);
-    scan_ctx.screen = NULL;
-  }
+  ui_delete_obj(&scan_ctx.screen);
 
   scan_ctx.return_cb = NULL;
   scan_ctx.complete_cb = NULL;
+  scan_ctx.psbt_signed_cb = NULL;
+  scan_ctx.psbt_failed_cb = NULL;
+  scan_ctx.psbt_user_data = NULL;
 }

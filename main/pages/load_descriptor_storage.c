@@ -6,6 +6,8 @@
 #include "../core/registry.h"
 #include "../core/storage.h"
 #include "../ui/dialog.h"
+#include "../ui/oneshot.h"
+#include "../ui/theme_widgets.h"
 #include "../utils/secure_mem.h"
 #include "../utils/session_cleanup.h"
 #include "../utils/text_file.h"
@@ -126,19 +128,17 @@ static void process_plaintext(const uint8_t *data, size_t len) {
 static uint8_t *pending_bip138 = NULL;
 static size_t pending_bip138_len = 0;
 static lv_obj_t *bip138_progress = NULL;
+static ui_oneshot_t bip138_timer;
 
 static void deferred_bip138_cb(lv_timer_t *timer) {
   (void)timer;
   char *descriptor_str = NULL;
   bool opened = bip138_backup_decrypt_any(pending_bip138, pending_bip138_len,
-                                          &descriptor_str, NULL);
+                                          &descriptor_str, NULL, NULL);
   free(pending_bip138);
   pending_bip138 = NULL;
   pending_bip138_len = 0;
-  if (bip138_progress) {
-    lv_obj_del(bip138_progress);
-    bip138_progress = NULL;
-  }
+  ui_delete_obj(&bip138_progress);
   if (!opened) {
     dialog_show_error_timeout("Backup is not addressed to the loaded key", NULL,
                               0);
@@ -161,8 +161,7 @@ static void process_bip138(const uint8_t *data, size_t len) {
   pending_bip138_len = len;
   bip138_progress = dialog_show_progress(
       "Descriptor Backup", "Opening backup...", DIALOG_STYLE_OVERLAY);
-  lv_timer_t *t = lv_timer_create(deferred_bip138_cb, 50, NULL);
-  lv_timer_set_repeat_count(t, 1);
+  ui_oneshot_start(&bip138_timer, deferred_bip138_cb, 50);
 }
 
 /* Flash storage_browser callback: load by filename, format from extension. */
@@ -234,21 +233,15 @@ static void sd_desc_on_file_selected(const char *full_path, const char *dir,
  * Descriptors, so the flash list leaves it out. Other BIP138 files stay
  * listed: they belong to another key or lack this device's approval mark. */
 static bool is_registered_backup(storage_location_t loc, const char *filename) {
-  if (loc != STORAGE_FLASH ||
-      storage_descriptor_format(filename) != STORAGE_DESCRIPTOR_BIP138)
+  if (loc != STORAGE_FLASH)
     return false;
-  const char *start = filename;
-  size_t prefix_len = strlen(STORAGE_DESCRIPTOR_PREFIX);
-  if (strncmp(start, STORAGE_DESCRIPTOR_PREFIX, prefix_len) == 0)
-    start += prefix_len;
-  size_t id_len = strlen(start) - strlen(STORAGE_DESCRIPTOR_EXT_BIP138);
-  char id[REGISTRY_ID_MAX_LEN];
-  if (id_len >= sizeof(id))
-    id_len = sizeof(id) - 1;
-  memcpy(id, start, id_len);
-  id[id_len] = '\0';
-  const registry_entry_t *entry = registry_find_by_id(id);
-  return entry && entry->persisted && entry->loc == STORAGE_FLASH;
+  for (size_t i = 0; i < registry_count(); i++) {
+    const registry_entry_t *entry = registry_get(i);
+    if (entry->persisted && entry->loc == STORAGE_FLASH &&
+        strcmp(entry->filename, filename) == 0)
+      return true;
+  }
+  return false;
 }
 
 static esp_err_t list_loadable_descriptors(storage_location_t loc,
@@ -351,13 +344,13 @@ void load_descriptor_storage_page_show(void) { browser_show(); }
 
 void load_descriptor_storage_page_destroy(void) {
   session_cleanup_unregister(load_descriptor_storage_page_destroy);
+  ui_oneshot_cancel(&bip138_timer);
   free(pending_bip138);
   pending_bip138 = NULL;
   pending_bip138_len = 0;
-  if (bip138_progress) {
-    lv_obj_del(bip138_progress);
-    bip138_progress = NULL;
-  }
+  free(pending_kef_descriptor);
+  pending_kef_descriptor = NULL;
+  ui_delete_obj(&bip138_progress);
   kef_decrypt_page_destroy();
   if (active_browser == BROWSER_SD)
     sd_file_browser_destroy();

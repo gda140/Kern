@@ -36,8 +36,7 @@ static void check(const char *name, bool ok) {
   printf("Testing: %s... %s\n", name, ok ? "PASS" : "FAIL");
 }
 
-/* ---------- storage stubs (registry persistence is never reached) ----------
- */
+/* ---------- storage stubs (registry persistence writes nowhere) ---------- */
 
 static int storage_saves;
 
@@ -144,7 +143,8 @@ static void done_cb(const descriptor_validation_outcome_t *outcome,
 }
 
 static void info_cb(const descriptor_info_t *info,
-                    void (*proceed)(bool, void *)) {
+                    void (*proceed)(bool, void *), void *user_data) {
+  (void)user_data;
   info_calls++;
   info_seen = *info;
   /* The validator frees its policy when the flow completes. */
@@ -164,6 +164,15 @@ static void warn_cb(const char *message, void (*proceed)(bool, void *)) {
     proceed(warn_answer, NULL);
   else
     warn_proceed = proceed;
+}
+
+static int id_loc_calls;
+
+static void id_loc_cb(void (*proceed)(const char *id, storage_location_t loc,
+                                      void *user_data),
+                      void *user_data) {
+  id_loc_calls++;
+  proceed("persisted", STORAGE_FLASH, user_data);
 }
 
 static int marker;
@@ -852,7 +861,8 @@ static void test_multisig_and_miniscript(void) {
   check("2-of-3 sortedmulti accepted", run(ms2of3) == VALIDATION_SUCCESS);
   check("info: multisig 2 of 3",
         info_seen.is_multisig && !info_seen.is_miniscript &&
-            info_seen.threshold == 2 && info_seen.num_keys == 3);
+            info_seen.threshold == 2 && info_seen.num_keys == 3 &&
+            info_seen.is_sorted);
   check("info: cosigner fingerprint reported",
         strcmp(info_seen.keys[1].fingerprint_hex, "DEADBEEF") == 0 &&
             strcmp(info_seen.keys[1].derivation, "m/48'/0'/1'/2'") == 0);
@@ -860,14 +870,18 @@ static void test_multisig_and_miniscript(void) {
         strcmp(info_seen.keys[2].fingerprint_hex, "N/A") == 0 &&
             strcmp(info_seen.keys[2].derivation, "N/A") == 0 &&
             strcmp(info_seen.keys[2].xpub, c) == 0);
-  check("session label Multisig (2 of 3)",
-        registry_has_label("Multisig (2 of 3)"));
+  check("session label sortedmulti 2 of 3",
+        registry_has_label("sortedmulti 2 of 3"));
 
   const char *ms_ours_last = descf("wsh(multi(1,[deadbeef/48'/0'/1'/2']%s/0/*,"
                                    "[" FP "/48'/0'/0'/2']%s/0/*))",
                                    b, a);
   check("our key found at a later index",
         run(ms_ours_last) == VALIDATION_SUCCESS);
+  check("info: multi is not sorted", info_seen.is_multisig &&
+                                         !info_seen.is_sorted &&
+                                         info_seen.threshold == 1);
+  check("session label multi 1 of 2", registry_has_label("multi 1 of 2"));
 
   const char *msc1 = descf("wsh(and_v(v:pk([" FP "/48'/0'/0'/2']%s/0/*),"
                            "older(144)))",
@@ -1062,6 +1076,22 @@ static void test_network(void) {
   check("infer network: NULL args fail",
         !descriptor_infer_network(NULL, &net) &&
             !descriptor_infer_network(wpkh84(), NULL));
+
+  const char *mainnet_desc = wpkh84();
+  char *address = NULL;
+  check("wallet switches to regtest",
+        key_set_network(true) && wallet_init(WALLET_NETWORK_REGTEST));
+  check("xpub descriptor on a regtest wallet is a network mismatch",
+        run(mainnet_desc) == VALIDATION_NETWORK_MISMATCH);
+  check("tpub descriptor on a regtest wallet gives bcrt addresses",
+        run(testnet_desc) == VALIDATION_SUCCESS && registry_count() == 1 &&
+            wally_descriptor_to_address(registry_get(0)->desc, 0, 0, 0, 0,
+                                        &address) == WALLY_OK &&
+            strncmp(address, "bcrt1", 5) == 0);
+  wally_free_string(address);
+  registry_clear();
+  check("wallet switches back to mainnet",
+        key_set_network(false) && wallet_init(WALLET_NETWORK_MAINNET));
 }
 
 static void test_dedup(void) {
@@ -1115,6 +1145,27 @@ static void test_dedup(void) {
   registry_clear();
 }
 
+/* descriptor_validate_and_load_persistent() registers under the id it is
+ * given, so a descriptor already loaded gets a second id. */
+static void test_persistent_registration(void) {
+  registry_clear();
+  check("seed descriptor loads", run(wpkh84()) == VALIDATION_SUCCESS);
+
+  capture_reset();
+  id_loc_calls = 0;
+  descriptor_validate_and_load_persistent(wpkh84(), done_cb, warn_cb, info_cb,
+                                          id_loc_cb, &marker);
+  check("persistent registration of a loaded descriptor is reviewed",
+        done_result == VALIDATION_SUCCESS && info_calls == 1);
+  check("persistent registration requests the storage id", id_loc_calls == 1);
+  check("persistent registration adds a second entry",
+        registry_count() == 2 && registry_find_by_id("persisted") &&
+            registry_find_by_id("persisted")->persisted);
+  check("persistent success reports the registered id",
+        strcmp(done_registry_id, "persisted") == 0);
+  registry_clear();
+}
+
 static void test_generation_guard(void) {
   registry_clear();
   capture_reset();
@@ -1144,9 +1195,8 @@ static void test_generation_guard(void) {
   stale_proceed(true, NULL);
   check("stale confirmation from the abandoned flow is ignored",
         done_calls == 1 && registry_count() == 1);
-  char dup[REGISTRY_ID_MAX_LEN];
   check("abandoned descriptor was never registered",
-        !registry_session_has_duplicate(wpkh84(), dup, sizeof(dup)));
+        !registry_entry_is_descriptor(registry_get(0), wpkh84()));
 
   capture_reset();
   info_auto = false;
@@ -1278,6 +1328,7 @@ int main(void) {
   test_long_policy();
   test_network();
   test_dedup();
+  test_persistent_registration();
   test_generation_guard();
   test_watch_only();
 

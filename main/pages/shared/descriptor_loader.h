@@ -2,6 +2,7 @@
 #define DESCRIPTOR_LOADER_H
 
 #include "../../core/descriptor_validator.h"
+#include "../../core/registry.h"
 #include <lvgl.h>
 #include <stdbool.h>
 
@@ -23,7 +24,8 @@ void descriptor_loader_show_rejected_notice(void);
 /**
  * Extract descriptor from QR scanner, normalize, and validate.
  * Cleans up scanner pages (hide + destroy). Calls validation_cb with result.
- * If extraction fails, shows an error dialog and optionally calls error_cb.
+ * If extraction fails, shows an error dialog and calls error_cb, when not NULL,
+ * once it closes.
  */
 void descriptor_loader_process_scanner(validation_complete_cb validation_cb,
                                        void *user_data, void (*error_cb)(void));
@@ -39,6 +41,16 @@ void descriptor_loader_process_scanner(validation_complete_cb validation_cb,
 void descriptor_loader_process_string(const char *descriptor_str,
                                       validation_complete_cb validation_cb,
                                       void *user_data);
+
+/**
+ * Process a descriptor with the normal warning and descriptor-info review UI,
+ * but register it under a caller-supplied id/location instead of prompting.
+ * The exact text is registered: no BlueWallet conversion and no derivation
+ * suffix appended.
+ */
+void descriptor_loader_process_string_with_id(
+    const char *descriptor_str, const char *id, storage_location_t loc,
+    validation_complete_cb validation_cb, void *user_data);
 
 /**
  * Watch-only (keyless) variant of process_string: normalize, infer the network
@@ -58,6 +70,15 @@ void descriptor_loader_process_string_watch_only(
  */
 void descriptor_loader_show_loaded_menu(const char *session_id,
                                         void (*done_cb)(void));
+
+/**
+ * Ask whether to unregister `entry`: its alias with the review of its
+ * descriptor it was loaded with. False when the review cannot be built;
+ * proceed is then never called.
+ */
+KERN_WARN_UNUSED_RESULT bool descriptor_loader_confirm_unregister(
+    const registry_entry_t *entry,
+    void (*proceed)(bool confirmed, void *user_data));
 
 /**
  * Show a source selection menu for loading descriptors.

@@ -343,6 +343,7 @@ void capture_entropy_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
 
   if (!camera_init()) {
     ESP_LOGE(TAG, "Failed to initialize camera");
+    dialog_show_error_timeout("Failed to start camera", s.return_callback, 0);
     return;
   }
 
@@ -370,10 +371,7 @@ void capture_entropy_page_destroy(void) {
 
   bool locked = bsp_display_lock(1000);
   s.camera_img = NULL;
-  if (s.capture_screen) {
-    lv_obj_del(s.capture_screen);
-    s.capture_screen = NULL;
-  }
+  ui_delete_obj(&s.capture_screen);
   if (locked)
     bsp_display_unlock();
 

@@ -27,7 +27,8 @@
  * setting row. Each is a string literal — settings_row_* stores the
  * pointer, doesn't copy. */
 static const char *NETWORK_HELP =
-    "Mainnet for live Bitcoin; Testnet for development and testing. "
+    "Mainnet for live Bitcoin; Testnet, which covers Signet, or Regtest for "
+    "development and testing. "
     "Wallet attributes (descriptor, addresses) are derived per-network.";
 static const char *PERMISSIVE_HELP =
     "Allow signing for unknown derivation paths after on-screen "
@@ -40,6 +41,10 @@ static const char *EXPECTED_OWNED_HELP =
     "re-derived from the keypath. The device trusts the PSBT's keypath "
     "claim without cryptographic verification -- risky if your coordinator "
     "is compromised. Default off -- safer.";
+static const char *COMPRESSION_HELP =
+    "Compress the response QR codes shown to a coordinator, so they take "
+    "fewer frames. Turn off for a coordinator that cannot read compressed "
+    "BBQr. Default on.";
 
 static struct {
   lv_obj_t *screen;
@@ -80,7 +85,7 @@ static bool reinit_wallet(void) {
     return false;
   }
   secp_blind_refresh();
-  registry_init(s.selected_network == WALLET_NETWORK_TESTNET);
+  registry_init(s.selected_network != WALLET_NETWORK_MAINNET);
   g_settings_applied = true;
   descriptor_loader_show_rejected_notice();
   return true;
@@ -95,7 +100,7 @@ static bool apply_passphrase(const char *passphrase) {
     dialog_show_error_timeout("Failed to get mnemonic", s.return_callback, 0);
     return false;
   }
-  bool is_testnet = (s.selected_network == WALLET_NETWORK_TESTNET);
+  bool is_testnet = (s.selected_network != WALLET_NETWORK_MAINNET);
   wallet_unload();
   bool loaded = key_load_from_mnemonic(mnemonic, passphrase, is_testnet);
   SECURE_FREE_STRING(mnemonic);
@@ -108,14 +113,17 @@ static bool apply_passphrase(const char *passphrase) {
 
 static bool apply_network(void) {
   wallet_cleanup();
-  return key_set_network(s.selected_network == WALLET_NETWORK_TESTNET) &&
-         reinit_wallet();
+  if (!key_set_network(s.selected_network != WALLET_NETWORK_MAINNET)) {
+    dialog_show_error_timeout("Failed to change the network", s.return_callback,
+                              0);
+    return false;
+  }
+  return reinit_wallet();
 }
 
 static void network_dropdown_cb(lv_event_t *e) {
-  uint16_t sel = lv_dropdown_get_selected(lv_event_get_target(e));
   wallet_network_t new_network =
-      (sel == 0) ? WALLET_NETWORK_MAINNET : WALLET_NETWORK_TESTNET;
+      (wallet_network_t)lv_dropdown_get_selected(lv_event_get_target(e));
   if (new_network != s.selected_network) {
     s.selected_network = new_network;
     if (apply_network())
@@ -123,20 +131,31 @@ static void network_dropdown_cb(lv_event_t *e) {
   }
 }
 
-static void permissive_signing_cb(lv_event_t *e) {
+/* These settings are read back from NVS when they apply, so a switch left on
+ * a value that was not saved would show one the device does not follow. */
+static void save_toggle(lv_event_t *e, esp_err_t (*save)(bool on)) {
   lv_obj_t *target = lv_event_get_target(e);
-  settings_set_permissive_signing(lv_obj_has_state(target, LV_STATE_CHECKED));
+  bool on = lv_obj_has_state(target, LV_STATE_CHECKED);
+  if (save(on) == ESP_OK)
+    return;
+  lv_obj_set_state(target, LV_STATE_CHECKED, !on);
+  dialog_show_error_timeout("Could not save the setting", NULL, 0);
+}
+
+static void permissive_signing_cb(lv_event_t *e) {
+  save_toggle(e, settings_set_permissive_signing);
 }
 
 static void expected_owned_signing_cb(lv_event_t *e) {
-  lv_obj_t *target = lv_event_get_target(e);
-  settings_set_expected_owned_signing(
-      lv_obj_has_state(target, LV_STATE_CHECKED));
+  save_toggle(e, settings_set_expected_owned_signing);
 }
 
 static void partial_signing_cb(lv_event_t *e) {
-  lv_obj_t *target = lv_event_get_target(e);
-  settings_set_partial_signing(lv_obj_has_state(target, LV_STATE_CHECKED));
+  save_toggle(e, settings_set_partial_signing);
+}
+
+static void response_compression_cb(lv_event_t *e) {
+  save_toggle(e, settings_set_response_compression);
 }
 
 static void refresh_fingerprint_display(void) {
@@ -179,9 +198,7 @@ static void refresh_wallet_attributes(void) {
   s.selected_network = wallet_get_network();
 
   if (s.network_dropdown)
-    lv_dropdown_set_selected(
-        s.network_dropdown,
-        (s.selected_network == WALLET_NETWORK_MAINNET) ? 0 : 1);
+    lv_dropdown_set_selected(s.network_dropdown, s.selected_network);
 }
 
 static void descriptor_btn_cb(lv_event_t *e) {
@@ -264,9 +281,9 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   distribute_item(
       settings_row_action(content, "Descriptors", descriptor_btn_cb));
 
+  // Options in wallet_network_t order
   lv_obj_t *net_row = settings_row_dropdown(
-      content, "Network", "Mainnet\nTestnet",
-      (s.selected_network == WALLET_NETWORK_MAINNET) ? 0 : 1,
+      content, "Network", "Mainnet\nTestnet\nRegtest", s.selected_network,
       network_dropdown_cb, "Network", NETWORK_HELP);
   distribute_item(net_row);
   s.network_dropdown = settings_row_get_widget(net_row);
@@ -283,6 +300,10 @@ void wallet_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
       content, "Expected-owned signing", settings_get_expected_owned_signing(),
       expected_owned_signing_cb, "Expected-owned signing",
       EXPECTED_OWNED_HELP));
+
+  distribute_item(settings_row_toggle(
+      content, "Compress responses", settings_get_response_compression(),
+      response_compression_cb, "Compress responses", COMPRESSION_HELP));
 
   // Back button (on parent for absolute positioning)
   s.back_button = ui_create_back_button(parent, back_btn_cb);
@@ -303,12 +324,10 @@ void wallet_settings_page_hide(void) {
 void wallet_settings_page_destroy(void) {
   session_cleanup_unregister(wallet_settings_page_destroy);
 
-  if (s.screen)
-    lv_obj_del(s.screen);
+  ui_delete_obj(&s.screen);
   // Back button lives on the parent screen, not s.screen, so deleting the
   // screen above doesn't take it down — delete it explicitly.
-  if (s.back_button)
-    lv_obj_del(s.back_button);
+  ui_delete_obj(&s.back_button);
 
   memset(&s, 0, sizeof(s));
   s.selected_network = WALLET_NETWORK_DEFAULT;

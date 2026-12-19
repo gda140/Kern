@@ -276,6 +276,14 @@ static void account_step_cb(lv_event_t *e) {
   render_xpub();
 }
 
+static const char *path_check_cb(const uint32_t *path, size_t depth) {
+  if (wallet_path_on_network(path, depth))
+    return NULL;
+  return wallet_get_network() == WALLET_NETWORK_MAINNET
+             ? "Path is for Testnet.\nSwitch network first."
+             : "Path is for Mainnet.\nSwitch network first.";
+}
+
 static void path_btn_cb(lv_event_t *e) {
   (void)e;
   ui_path_keypad_config_t config = {
@@ -283,6 +291,7 @@ static void path_btn_cb(lv_event_t *e) {
       .initial_path = s.miniscript_path,
       .max_depth = 10,
       .invalid_message = "Invalid derivation path",
+      .check_cb = path_check_cb,
       .submit_cb = path_submit_cb,
       .cancel_cb = NULL,
       .user_data = NULL,
@@ -305,10 +314,7 @@ static void create_path_btn(void) {
 }
 
 static void create_picker(void) {
-  if (s.path_btn) {
-    lv_obj_del(s.path_btn);
-    s.path_btn = NULL;
-  }
+  ui_delete_obj(&s.path_btn);
   s.picker =
       wallet_source_picker_create(s.picker_row, current_picker_mode(),
                                   &s.current_source, picker_changed_cb, NULL);
@@ -333,12 +339,7 @@ static void policy_dropdown_cb(lv_event_t *e) {
   render_xpub();
 }
 
-static void dismiss_progress(void) {
-  if (s.progress_dialog) {
-    lv_obj_del(s.progress_dialog);
-    s.progress_dialog = NULL;
-  }
-}
+static void dismiss_progress(void) { ui_delete_obj(&s.progress_dialog); }
 
 // Writes the current key origin ("[fp/path]xpub") to the card root, named
 // after it ("xpub-<fp>-84h-0h-0h.txt") — same selection, same file, so
@@ -520,13 +521,6 @@ static void create_controls(lv_obj_t *parent, bool landscape) {
   create_picker();
 }
 
-static void delete_obj(lv_obj_t **obj) {
-  if (!*obj)
-    return;
-  lv_obj_del(*obj);
-  *obj = NULL;
-}
-
 void public_key_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   session_cleanup_register(public_key_page_destroy);
   if (!parent || !key_is_loaded() || !wallet_is_initialized())
@@ -570,9 +564,9 @@ void public_key_page_destroy(void) {
   ui_path_keypad_close(&s.path_keypad);
   wallet_source_picker_destroy(s.picker);
 
-  delete_obj(&s.back_button);
-  delete_obj(&s.settings_button);
-  delete_obj(&s.screen);
+  ui_delete_obj(&s.back_button);
+  ui_delete_obj(&s.settings_button);
+  ui_delete_obj(&s.screen);
 
   memset(&s, 0, sizeof(s));
 }

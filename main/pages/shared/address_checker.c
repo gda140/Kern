@@ -2,6 +2,7 @@
 
 #include "address_checker.h"
 #include "../../core/address_match.h"
+#include "../../core/payload_classify.h"
 #include "../../core/registry.h"
 #include "../../core/ss_whitelist.h"
 #include "../../core/wallet.h"
@@ -38,12 +39,7 @@ static void perform_sweep_deferred(lv_timer_t *timer);
 static void show_source_picker(void);
 static void destroy_source_picker(void);
 
-static void dismiss_progress(void) {
-  if (progress_dialog) {
-    lv_obj_delete(progress_dialog);
-    progress_dialog = NULL;
-  }
-}
+static void dismiss_progress(void) { ui_delete_obj(&progress_dialog); }
 
 static void ac_picker_changed_cb(const wallet_source_t *src, void *user_data) {
   (void)user_data;
@@ -53,10 +49,7 @@ static void ac_picker_changed_cb(const wallet_source_t *src, void *user_data) {
 static void destroy_source_picker(void) {
   wallet_source_picker_destroy(ac_picker);
   ac_picker = NULL;
-  if (ac_overlay) {
-    lv_obj_del(ac_overlay);
-    ac_overlay = NULL;
-  }
+  ui_delete_obj(&ac_overlay);
 }
 
 static void ac_verify_btn_cb(lv_event_t *e) {
@@ -129,7 +122,7 @@ static void perform_sweep(void) {
 
 static void perform_sweep_deferred(lv_timer_t *timer) {
   (void)timer;
-  bool is_testnet = (wallet_get_network() == WALLET_NETWORK_TESTNET);
+  bool is_testnet = (wallet_get_network() != WALLET_NETWORK_MAINNET);
   const registry_entry_t *reg_entry = NULL;
 
   if (ac_source.source >= 4) {
@@ -178,6 +171,23 @@ static void perform_sweep_deferred(lv_timer_t *timer) {
   dialog_show_confirm(msg, not_found_confirm_cb, NULL, DIALOG_STYLE_FULLSCREEN);
 }
 
+// True when `address` is for another network than the wallet's, which the user
+// is then told
+static bool show_network_mismatch(const char *address) {
+  wallet_network_t net = wallet_get_network();
+  unsigned on = payload_detect_address_network(address);
+  if (!on || (on & (1u << net)))
+    return false;
+  wallet_network_t of = on & PAYLOAD_ADDRESS_MAINNET   ? WALLET_NETWORK_MAINNET
+                        : on & PAYLOAD_ADDRESS_TESTNET ? WALLET_NETWORK_TESTNET
+                                                       : WALLET_NETWORK_REGTEST;
+  char msg[64];
+  snprintf(msg, sizeof(msg), "Address is for %s, wallet is on %s",
+           wallet_network_name(of), wallet_network_name(net));
+  dialog_show_error_timeout(msg, invalid_address_cb, 3000);
+  return true;
+}
+
 void address_checker_check(const char *raw_content, void (*found_cb)(void),
                            void (*not_found_cb)(void),
                            const wallet_source_t *initial) {
@@ -187,9 +197,15 @@ void address_checker_check(const char *raw_content, void (*found_cb)(void),
   if (!raw_content)
     return;
 
+  // Before the checks: their error dialogs return through on_not_found
+  on_found = found_cb;
+  on_not_found = not_found_cb;
+
   char *content = strdup(raw_content);
-  if (!content)
+  if (!content) {
+    dialog_show_error_timeout("Out of memory", invalid_address_cb, 0);
     return;
+  }
 
   // Strip BIP21 "bitcoin:" URI prefix if present
   if (strncasecmp(content, "bitcoin:", 8) == 0) {
@@ -200,8 +216,13 @@ void address_checker_check(const char *raw_content, void (*found_cb)(void),
     content[addr_len] = '\0';
   }
 
+  if (show_network_mismatch(content)) {
+    free(content);
+    return;
+  }
+
   bool valid = address_match_decode(
-      content, wallet_get_network() == WALLET_NETWORK_TESTNET, checked_spk,
+      content, wallet_get_network() != WALLET_NETWORK_MAINNET, checked_spk,
       sizeof(checked_spk), &checked_spk_len);
   free(content);
   if (!valid) {
@@ -211,8 +232,6 @@ void address_checker_check(const char *raw_content, void (*found_cb)(void),
 
   search_start = 0;
   search_limit = SEARCH_BATCH;
-  on_found = found_cb;
-  on_not_found = not_found_cb;
   if (initial)
     ac_source = *initial;
   show_source_picker();

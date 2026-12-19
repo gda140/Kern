@@ -41,8 +41,24 @@ static bool create_psbt_info_display(const psbt_owners_t *owners);
 #define NONSTANDARD_INPUT_INLINE_THRESHOLD 4
 #define SELF_TRANSFER_INLINE_THRESHOLD 4
 
+// Why the policy gate last refused the PSBT
+static scan_psbt_failure_t policy_refusal;
+
+static const char *policy_refusal_message(scan_psbt_failure_t refusal) {
+  switch (refusal) {
+  case SCAN_PSBT_NOTHING_TO_SIGN:
+    return "No input matches this wallet's signing policy";
+  case SCAN_PSBT_REFUSED:
+    return "Refused by a signing setting";
+  default:
+    return "PSBT cannot be signed safely";
+  }
+}
 static void policy_reject_dismissed_cb(void *user_data) {
   (void)user_data;
+  if (scan_psbt_report_failure(policy_refusal,
+                               policy_refusal_message(policy_refusal)))
+    return;
   if (scan_ctx.return_cb)
     scan_ctx.return_cb();
 }
@@ -54,15 +70,18 @@ void scan_psbt_resume_review(bool offer_descriptor) {
   psbt_owners_t owners;
   if (!psbt_review_classify_owners(scan_ctx.psbt, scan_ctx.is_testnet,
                                    &owners)) {
-    dialog_show_error_timeout("Invalid PSBT data", scan_ctx.return_cb, 0);
+    scan_psbt_fail(SCAN_PSBT_INVALID, "Invalid PSBT data", scan_ctx.return_cb,
+                   0);
     return;
   }
   if (psbt_sign_policy_allows_review(scan_ctx.psbt, owners.inputs,
                                      owners.outputs, policy_reject_dismissed_cb,
                                      offer_descriptor ? psbt_offer_descriptor_cb
-                                                      : NULL) &&
+                                                      : NULL,
+                                     &policy_refusal) &&
       !create_psbt_info_display(&owners))
-    dialog_show_error_timeout("Invalid PSBT data", scan_ctx.return_cb, 0);
+    scan_psbt_fail(SCAN_PSBT_INVALID, "Invalid PSBT data", scan_ctx.return_cb,
+                   0);
   psbt_review_free_owners(&owners);
 }
 
@@ -120,8 +139,12 @@ static void
 psbt_descriptor_validation_cb(const descriptor_validation_outcome_t *outcome,
                               void *user_data) {
   (void)user_data;
-  if (outcome->result != VALIDATION_SUCCESS)
-    descriptor_loader_show_error(outcome);
+  // Resumed first: the review's prompt would cover the error
+  scan_psbt_resume_review(true);
+  descriptor_loader_show_error(outcome);
+}
+
+static void psbt_descriptor_unreadable_cb(void) {
   scan_psbt_resume_review(true);
 }
 
@@ -132,7 +155,8 @@ static void return_from_descriptor_scanner_cb(void) {
     scan_psbt_resume_review(false);
     return;
   }
-  descriptor_loader_process_scanner(psbt_descriptor_validation_cb, NULL, NULL);
+  descriptor_loader_process_scanner(psbt_descriptor_validation_cb, NULL,
+                                    psbt_descriptor_unreadable_cb);
 }
 
 static void psbt_desc_qr_cb(void) {
@@ -169,6 +193,9 @@ static void psbt_desc_sd_cb(void) {
 
 static void mismatch_dialog_cb(void *user_data) {
   scan_psbt_cleanup();
+  if (scan_psbt_report_failure(SCAN_PSBT_NETWORK_MISMATCH,
+                               "PSBT is for another network"))
+    return;
   if (scan_ctx.return_cb) {
     scan_ctx.return_cb();
   }
@@ -182,7 +209,7 @@ bool scan_psbt_check_mismatch(void) {
   scan_ctx.is_testnet = psbt_detect_network(scan_ctx.psbt);
 
   wallet_network_t wallet_net = wallet_get_network();
-  bool wallet_is_testnet = (wallet_net == WALLET_NETWORK_TESTNET);
+  bool wallet_is_testnet = (wallet_net != WALLET_NETWORK_MAINNET);
 
   bool network_mismatch = (scan_ctx.is_testnet != wallet_is_testnet);
 
@@ -195,7 +222,7 @@ bool scan_psbt_check_mismatch(void) {
            "PSBT requires different settings for proper change detection:\n\n"
            "  Network:  %s -> %s\n"
            "\nGo to Settings %s to update\nconfiguration before signing.",
-           wallet_is_testnet ? "Testnet" : "Mainnet",
+           wallet_network_name(wallet_net),
            scan_ctx.is_testnet ? "Testnet" : "Mainnet", LV_SYMBOL_SETTINGS);
 
   dialog_show_info("Configuration Mismatch", message, mismatch_dialog_cb, NULL,

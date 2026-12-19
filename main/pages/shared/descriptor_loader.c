@@ -1,9 +1,11 @@
 #include "descriptor_loader.h"
+#include "../../core/descriptor_checksum.h"
 #include "../../core/descriptor_text.h"
 #include "../../core/key.h"
 #include "../../core/miniscript_policy.h"
 #include "../../core/multisig_setup.h"
 #include "../../core/registry.h"
+#include "../../core/settings.h"
 #include "../../core/storage.h"
 #include "../../core/wallet.h"
 #include "../../qr/parser.h"
@@ -109,6 +111,10 @@ bool descriptor_loader_show_error(
     return true;
   }
 
+  case VALIDATION_STORE_FAILED:
+    dialog_show_error_timeout("Could not store the descriptor", NULL, 3000);
+    return true;
+
   case VALIDATION_INTERNAL_ERROR:
   default:
     dialog_show_error_timeout("Validation failed", NULL, 2000);
@@ -146,11 +152,16 @@ static void id_prompt_cleanup(void) {
   if (!g_id_prompt_ctx)
     return;
   ui_text_input_destroy(&g_id_prompt_ctx->input);
-  if (g_id_prompt_ctx->screen)
-    lv_obj_delete(g_id_prompt_ctx->screen);
+  ui_delete_obj(&g_id_prompt_ctx->screen);
   free(g_id_prompt_ctx);
   g_id_prompt_ctx = NULL;
 }
+
+// The id and location of the one validation that registers without asking
+static struct {
+  char id[REGISTRY_ID_MAX_LEN];
+  storage_location_t loc;
+} fixed_id;
 
 static void id_prompt_ready_cb(lv_event_t *e) {
   (void)e;
@@ -240,8 +251,7 @@ static void loaded_register_named_cb(const char *name, storage_location_t loc,
     loaded_finish();
     return;
   }
-  if (storage_descriptor_exists(STORAGE_FLASH, name,
-                                STORAGE_DESCRIPTOR_BIP138)) {
+  if (registry_name_registered(name)) {
     dialog_show_error_timeout("A registered descriptor already uses this name",
                               loaded_name_taken_cb, 0);
     return;
@@ -296,6 +306,14 @@ static void descriptor_confirm_wrapper(const char *message,
   dialog_show_danger_confirm(message, proceed, NULL, DIALOG_STYLE_OVERLAY);
 }
 
+static void fixed_id_loc_wrapper(void (*proceed)(const char *id,
+                                                 storage_location_t loc,
+                                                 void *user_data),
+                                 void *user_data) {
+  (void)user_data;
+  proceed(fixed_id.id, fixed_id.loc, NULL);
+}
+
 // Context for descriptor info confirmation dialog
 typedef struct {
   void (*proceed)(bool confirmed, void *user_data);
@@ -311,8 +329,7 @@ static void info_confirm_respond(lv_event_t *e, bool confirmed) {
   if (!ctx)
     return;
   void (*proceed)(bool, void *) = ctx->proceed;
-  if (ctx->root)
-    lv_obj_del(ctx->root);
+  ui_delete_obj(&ctx->root);
   if (proceed)
     proceed(confirmed, NULL);
 }
@@ -489,10 +506,12 @@ lv_obj_t *descriptor_policy_view_create(lv_obj_t *parent, const char *policy,
   return cont;
 }
 
-// UI wrapper for descriptor info confirmation
-static void descriptor_info_confirm_wrapper(const descriptor_info_t *info,
-                                            void (*proceed)(bool confirmed,
-                                                            void *user_data)) {
+// Descriptor info confirmation titled with `prompt`, with its alias when not
+// NULL
+static void show_descriptor_info(const descriptor_info_t *info,
+                                 const char *alias, const char *prompt,
+                                 void (*proceed)(bool confirmed,
+                                                 void *user_data)) {
   info_confirm_context_t *ctx = malloc(sizeof(info_confirm_context_t));
   if (!ctx) {
     proceed(false, NULL);
@@ -508,20 +527,10 @@ static void descriptor_info_confirm_wrapper(const descriptor_info_t *info,
   ctx->root = root;
   lv_obj_add_event_cb(root, info_confirm_deleted, LV_EVENT_DELETE, ctx);
 
-  // Title with "Load?" prompt
-  char title[48];
-  if (info->is_miniscript) {
-    snprintf(title, sizeof(title), "Miniscript (%u key%s) - Load?",
-             info->num_keys, info->num_keys == 1 ? "" : "s");
-  } else if (info->is_multisig) {
-    snprintf(title, sizeof(title), "Multisig (%u of %u) - Load?",
-             info->threshold, info->num_keys);
-  } else if (info->script_type) {
-    snprintf(title, sizeof(title), "Single-sig (%s) - Load?",
-             info->script_type);
-  } else {
-    snprintf(title, sizeof(title), "Single-sig - Load?");
-  }
+  char policy[REGISTRY_LABEL_MAX_LEN];
+  descriptor_info_policy_name(info, policy, sizeof(policy));
+  char title[REGISTRY_LABEL_MAX_LEN + 16];
+  snprintf(title, sizeof(title), "%s - %s", policy, prompt);
   lv_obj_t *title_label = theme_create_label(root, title, false);
   lv_obj_set_style_text_font(title_label, theme_font_medium(), 0);
   lv_obj_set_style_text_color(title_label, highlight_color(), 0);
@@ -558,6 +567,15 @@ static void descriptor_info_confirm_wrapper(const descriptor_info_t *info,
   char my_fp[9];
   if (!key_get_fingerprint_hex(my_fp))
     my_fp[0] = '\0'; // matches no key, so nothing is highlighted
+
+  if (alias) {
+    char alias_text[REGISTRY_ID_MAX_LEN + 8];
+    snprintf(alias_text, sizeof(alias_text), "Alias: %s", alias);
+    lv_obj_t *alias_label = theme_create_label(scroll, alias_text, false);
+    lv_obj_set_width(alias_label, scroll_w);
+    lv_label_set_long_mode(alias_label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_pad_bottom(alias_label, 12, 0);
+  }
 
   // Key entries
   for (uint32_t i = 0; i < info->num_keys; i++) {
@@ -661,6 +679,41 @@ static void descriptor_info_confirm_wrapper(const descriptor_info_t *info,
   }
 }
 
+static void descriptor_info_confirm_wrapper(const descriptor_info_t *info,
+                                            void (*proceed)(bool confirmed,
+                                                            void *user_data),
+                                            void *user_data) {
+  (void)user_data;
+  show_descriptor_info(info, NULL, "Load?", proceed);
+}
+
+static void fixed_id_info_confirm_wrapper(const descriptor_info_t *info,
+                                          void (*proceed)(bool confirmed,
+                                                          void *user_data),
+                                          void *user_data) {
+  (void)user_data;
+  show_descriptor_info(info, fixed_id.id, "Register?", proceed);
+}
+
+bool descriptor_loader_confirm_unregister(const registry_entry_t *entry,
+                                          void (*proceed)(bool confirmed,
+                                                          void *user_data)) {
+  char *descriptor_str = NULL;
+  descriptor_info_t *info = calloc(1, sizeof(*info));
+  int our_key_index =
+      entry->my_key_index == SIZE_MAX ? -1 : (int)entry->my_key_index;
+  bool ok =
+      info && descriptor_string_from_descriptor(entry->desc, &descriptor_str) &&
+      descriptor_info_extract(entry->desc, descriptor_str, our_key_index, info);
+  if (ok)
+    show_descriptor_info(info, entry->id, "Unregister?", proceed);
+  free(descriptor_str);
+  if (info)
+    free(info->policy);
+  free(info);
+  return ok;
+}
+
 void descriptor_loader_process_scanner(validation_complete_cb validation_cb,
                                        void *user_data,
                                        void (*error_cb)(void)) {
@@ -681,10 +734,7 @@ void descriptor_loader_process_scanner(validation_complete_cb validation_cb,
     free(converted);
     free(descriptor_str);
   } else {
-    dialog_show_error_timeout("Unsupported descriptor format", NULL, 2000);
-    if (error_cb) {
-      error_cb();
-    }
+    dialog_show_error_timeout("Unsupported descriptor format", error_cb, 2000);
   }
 }
 
@@ -709,6 +759,27 @@ void descriptor_loader_process_string(const char *descriptor_str,
                                descriptor_info_confirm_wrapper, user_data);
   free(unambiguous);
   free(converted);
+}
+
+void descriptor_loader_process_string_with_id(
+    const char *descriptor_str, const char *id, storage_location_t loc,
+    validation_complete_cb validation_cb, void *user_data) {
+  if (!descriptor_str || !id || id[0] == '\0') {
+    if (validation_cb) {
+      descriptor_validation_outcome_t outcome = {.result =
+                                                     VALIDATION_PARSE_ERROR};
+      validation_cb(&outcome, user_data);
+    }
+    return;
+  }
+
+  snprintf(fixed_id.id, sizeof(fixed_id.id), "%s", id);
+  fixed_id.loc = loc;
+
+  session_cleanup_register(descriptor_validation_cancel);
+  descriptor_validate_and_load_persistent(
+      descriptor_str, validation_cb, descriptor_confirm_wrapper,
+      fixed_id_info_confirm_wrapper, fixed_id_loc_wrapper, user_data);
 }
 
 void descriptor_loader_process_string_watch_only(
@@ -740,6 +811,10 @@ void descriptor_loader_process_string_watch_only(
     return;
   }
 
+  // Test chain keys do not tell which chain: the Network setting does
+  if (net == WALLET_NETWORK_TESTNET &&
+      settings_get_network() == WALLET_NETWORK_REGTEST)
+    net = WALLET_NETWORK_REGTEST;
   wallet_set_watch_only(net);
   session_cleanup_register(descriptor_validation_cancel);
   descriptor_validate_and_load_watch_only(

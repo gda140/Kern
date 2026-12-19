@@ -526,8 +526,8 @@ static void confirm_ok(void) {
 static void load_now(lv_timer_t *timer) {
   (void)timer;
   wallet_network_t net = settings_get_network();
-  if (!key_load_from_mnemonic(mnemonic, passphrase,
-                              net == WALLET_NETWORK_TESTNET)) {
+  bool is_testnet = net != WALLET_NETWORK_MAINNET;
+  if (!key_load_from_mnemonic(mnemonic, passphrase, is_testnet)) {
     dialog_show_error_timeout("Failed to load key", NULL, 0);
     return;
   }
@@ -537,7 +537,7 @@ static void load_now(lv_timer_t *timer) {
   }
   bool blinding_ok = secp_blind_refresh();
   (void)blinding_ok;
-  registry_init(net == WALLET_NETWORK_TESTNET);
+  registry_init(is_testnet);
   finish_home(true);
 }
 

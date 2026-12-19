@@ -218,14 +218,8 @@ static void qr_export_back_cb(lv_event_t *e) {
   (void)e;
   cleanup_qr_state();
 
-  if (s.qr_export_back_btn) {
-    lv_obj_del(s.qr_export_back_btn);
-    s.qr_export_back_btn = NULL;
-  }
-  if (s.qr_export_screen) {
-    lv_obj_del(s.qr_export_screen);
-    s.qr_export_screen = NULL;
-  }
+  ui_delete_obj(&s.qr_export_back_btn);
+  ui_delete_obj(&s.qr_export_screen);
   s.qr_type_dropdown = NULL;
   s.qr_code = NULL;
   s.qr_container = NULL;
@@ -320,7 +314,10 @@ descriptor_validation_cb(const descriptor_validation_outcome_t *outcome,
 }
 
 static void return_from_scanner_cb(void) {
-  descriptor_loader_process_scanner(descriptor_validation_cb, NULL, NULL);
+  if (qr_scanner_has_completed_result())
+    descriptor_loader_process_scanner(descriptor_validation_cb, NULL, NULL);
+  else
+    qr_scanner_page_destroy();
   descriptor_manager_page_show();
 }
 
@@ -644,14 +641,11 @@ void descriptor_manager_page_destroy(void) {
     ui_menu_destroy(s.save_type_menu);
   free(s.descriptor_string);
 
-  if (s.qr_export_back_btn)
-    lv_obj_del(s.qr_export_back_btn);
-  if (s.qr_export_screen)
-    lv_obj_del(s.qr_export_screen);
+  ui_delete_obj(&s.qr_export_back_btn);
+  ui_delete_obj(&s.qr_export_screen);
   if (s.main_menu)
     ui_menu_destroy(s.main_menu);
-  if (s.manager_screen)
-    lv_obj_del(s.manager_screen);
+  ui_delete_obj(&s.manager_screen);
 
   memset(&s, 0, sizeof(s));
 }
