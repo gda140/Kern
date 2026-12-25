@@ -193,6 +193,7 @@ set(APP_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/bip138_keys.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/bip138_backup.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/descriptor_checksum.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/descriptor_type.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/bip32_path.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/script_templates.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../main/core/address_match.c
@@ -223,6 +224,7 @@ set(APP_UI_SOURCES
     ${APP_UI_DIR}/power.c
     ${APP_UI_DIR}/qr_grid_view.c
     ${APP_UI_DIR}/qr_widget.c
+    ${APP_UI_DIR}/word_grid.c
     ${APP_UI_DIR}/word_selector.c
     ${APP_UI_DIR}/wallet_source_picker.c
     ${APP_UI_DIR}/battery.c
@@ -624,7 +626,7 @@ if(NOT APPLE)
         set_property(TARGET kern_sim_bip_flow PROPERTY ${prop} "${test_${prop}}")
     endforeach()
     target_compile_options(kern_sim_bip_flow PRIVATE -UNDEBUG)
-    target_link_options(kern_sim_bip_flow PRIVATE -Wl,--wrap=qr_viewer_page_create_with_binary)
+    target_link_options(kern_sim_bip_flow PRIVATE -Wl,--wrap=qr_viewer_page_create_with_binary -Wl,--wrap=wallet_descriptor_parse)
     add_test(NAME bip_flow COMMAND kern_sim_bip_flow)
     set_tests_properties(bip_flow PROPERTIES TIMEOUT 30)
 endif()

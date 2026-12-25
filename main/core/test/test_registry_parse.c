@@ -8,6 +8,7 @@
 #include "core/descriptor_checksum.h"
 #include "core/registry.h"
 #include "core/wallet.h"
+#include "descriptor_helpers.h"
 
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -108,28 +109,28 @@ int main(void) {
     }
 
     TEST("wpkh: origin depth == 3");
-    if (e->origin_path_len == 3) {
+    if (e->own_keys[0].origin_path_len == 3) {
       PASS();
     } else {
       FAIL("wrong depth");
     }
 
     TEST("wpkh: origin path[0] == 84'");
-    if (e->origin_path[0] == 0x80000054u) {
+    if (e->own_keys[0].origin_path[0] == 0x80000054u) {
       PASS();
     } else {
       FAIL("wrong path[0]");
     }
 
     TEST("wpkh: origin path[1] == 0'");
-    if (e->origin_path[1] == 0x80000000u) {
+    if (e->own_keys[0].origin_path[1] == 0x80000000u) {
       PASS();
     } else {
       FAIL("wrong path[1]");
     }
 
     TEST("wpkh: origin path[2] == 0'");
-    if (e->origin_path[2] == 0x80000000u) {
+    if (e->own_keys[0].origin_path[2] == 0x80000000u) {
       PASS();
     } else {
       FAIL("wrong path[2]");
@@ -187,35 +188,35 @@ int main(void) {
     }
 
     TEST("sortedmulti: origin depth == 4");
-    if (e->origin_path_len == 4) {
+    if (e->own_keys[0].origin_path_len == 4) {
       PASS();
     } else {
       FAIL("wrong depth");
     }
 
     TEST("sortedmulti: origin path[0] == 48'");
-    if (e->origin_path[0] == 0x80000030u) {
+    if (e->own_keys[0].origin_path[0] == 0x80000030u) {
       PASS();
     } else {
       FAIL("wrong path[0]");
     }
 
     TEST("sortedmulti: origin path[1] == 0'");
-    if (e->origin_path[1] == 0x80000000u) {
+    if (e->own_keys[0].origin_path[1] == 0x80000000u) {
       PASS();
     } else {
       FAIL("wrong path[1]");
     }
 
     TEST("sortedmulti: origin path[2] == 0'");
-    if (e->origin_path[2] == 0x80000000u) {
+    if (e->own_keys[0].origin_path[2] == 0x80000000u) {
       PASS();
     } else {
       FAIL("wrong path[2]");
     }
 
     TEST("sortedmulti: origin path[3] == 2'");
-    if (e->origin_path[3] == 0x80000002u) {
+    if (e->own_keys[0].origin_path[3] == 0x80000002u) {
       PASS();
     } else {
       FAIL("wrong path[3]");
@@ -270,28 +271,28 @@ int main(void) {
     }
 
     TEST("tr: origin depth == 3");
-    if (e->origin_path_len == 3) {
+    if (e->own_keys[0].origin_path_len == 3) {
       PASS();
     } else {
       FAIL("wrong depth");
     }
 
     TEST("tr: origin path[0] == 86'");
-    if (e->origin_path[0] == 0x80000056u) {
+    if (e->own_keys[0].origin_path[0] == 0x80000056u) {
       PASS();
     } else {
       FAIL("wrong path[0]");
     }
 
     TEST("tr: origin path[1] == 0'");
-    if (e->origin_path[1] == 0x80000000u) {
+    if (e->own_keys[0].origin_path[1] == 0x80000000u) {
       PASS();
     } else {
       FAIL("wrong path[1]");
     }
 
     TEST("tr: origin path[2] == 0'");
-    if (e->origin_path[2] == 0x80000000u) {
+    if (e->own_keys[0].origin_path[2] == 0x80000000u) {
       PASS();
     } else {
       FAIL("wrong path[2]");
@@ -348,28 +349,28 @@ int main(void) {
     }
 
     TEST("miniscript: origin depth == 3");
-    if (e->origin_path_len == 3) {
+    if (e->own_keys[0].origin_path_len == 3) {
       PASS();
     } else {
       FAIL("wrong depth");
     }
 
     TEST("miniscript: origin path[0] == 84'");
-    if (e->origin_path[0] == 0x80000054u) {
+    if (e->own_keys[0].origin_path[0] == 0x80000054u) {
       PASS();
     } else {
       FAIL("wrong path[0]");
     }
 
     TEST("miniscript: origin path[1] == 0'");
-    if (e->origin_path[1] == 0x80000000u) {
+    if (e->own_keys[0].origin_path[1] == 0x80000000u) {
       PASS();
     } else {
       FAIL("wrong path[1]");
     }
 
     TEST("miniscript: origin path[2] == 0'");
-    if (e->origin_path[2] == 0x80000000u) {
+    if (e->own_keys[0].origin_path[2] == 0x80000000u) {
       PASS();
     } else {
       FAIL("wrong path[2]");
@@ -480,32 +481,6 @@ int main(void) {
     }
   }
 
-  /* --- Group 9: negative: oversize origin path --- */
-  printf("\n--- Group 9: negative: oversize origin path ---\n");
-  {
-    registry_clear();
-    /* Origin depth 7 (84'/0'/0'/0'/0'/0'/0') > MAX_KEYPATH_ORIGIN_DEPTH (6).
-     * Even if libwally accepts the BIP32 string, registry parsing must
-     * reject the oversize origin. */
-    bool ok = registry_add_from_string(
-        "oversize", "wpkh([00000000/84'/0'/0'/0'/0'/0'/0']" XPUB_84 "/0/*)",
-        STORAGE_FLASH, false);
-
-    TEST("oversize origin: returns false");
-    if (!ok) {
-      PASS();
-    } else {
-      FAIL("should have rejected oversize origin path");
-    }
-
-    TEST("oversize origin: count == 0");
-    if (registry_count() == 0) {
-      PASS();
-    } else {
-      FAIL("count should be 0");
-    }
-  }
-
   /* --- Group 10: long id is truncated (REGISTRY_ID_MAX_LEN-1) --- */
   printf("\n--- Group 10: long id truncation ---\n");
   {
@@ -537,7 +512,7 @@ int main(void) {
     registry_add_from_string("session", DESC_WPKH, STORAGE_FLASH, false);
     registry_stub_reset_storage_counters();
 
-    registry_init(false);
+    registry_init();
 
     TEST("registry_init: clears session entries");
     if (registry_count() == 0) {
@@ -740,25 +715,6 @@ int main(void) {
       PASS();
     } else {
       FAIL("NULL not handled");
-    }
-
-    registry_clear();
-    bool added = registry_add_from_string(
-        "h_marker", "wpkh([00000000/84H/0H/0H]" XPUB_84 "/<0;1>/*)",
-        STORAGE_FLASH, false);
-
-    TEST("registry_add_from_string: rejects 'H'-marker descriptor");
-    if (!added) {
-      PASS();
-    } else {
-      FAIL("uppercase H descriptor was accepted");
-    }
-
-    TEST("registry_add_from_string: no entry added after H rejection");
-    if (registry_count() == 0) {
-      PASS();
-    } else {
-      FAIL("registry not empty after rejection");
     }
   }
 

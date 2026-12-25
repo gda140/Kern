@@ -4,6 +4,7 @@
 #include "core/key.h"
 #include "core/psbt.h"
 #include "core/registry.h"
+#include "core/test/descriptor_helpers.h"
 #include "core/wallet.h"
 #include "fuzz.h"
 #include <stdbool.h>
@@ -77,10 +78,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
   psbt_amount_audit_t audit;
   psbt_sighash_audit_t sighash;
-  uint64_t total = 0;
-  psbt_audit_input_amounts(psbt, &audit);
+  psbt_audit_input_amounts(psbt, &audit, NULL);
   psbt_audit_sighash(psbt, &sighash);
-  sink += psbt_total_output_value(psbt, &total) + total;
   sink += psbt_detect_network(psbt);
 
   struct wally_tx *tx = psbt_tx_alloc(psbt);

@@ -61,31 +61,9 @@ KERN_WARN_UNUSED_RESULT bool
 ss_keypath_parse(const unsigned char *keypath_after_fp,
                  size_t keypath_len_after_fp, ss_keypath_t *out);
 
-#define SS_P2SH_P2WPKH_REDEEM_LEN                                              \
-  SCRIPT_TEMPLATE_P2SH_P2WPKH_REDEEM_LEN /* OP_0 <20-byte pkh> */
-#define SS_P2SH_P2WPKH_SPK_LEN                                                 \
-  SCRIPT_TEMPLATE_P2SH_P2WPKH_SPK_LEN /* OP_HASH160 <20-byte hash> OP_EQUAL */
-
 KERN_WARN_UNUSED_RESULT bool ss_keypath_is_whitelisted(const ss_keypath_t *kp,
                                                        bool is_testnet,
                                                        uint32_t max_index);
-
-KERN_WARN_UNUSED_RESULT bool ss_scriptpubkey(ss_script_type_t script,
-                                             uint32_t account, uint32_t chain,
-                                             uint32_t index, bool is_testnet,
-                                             uint8_t *out, size_t *out_len);
-
-/*
- * Like ss_scriptpubkey but also writes the redeem script into
- * redeem_out/redeem_len for SS_SCRIPT_P2SH_P2WPKH inputs. For all other script
- * types, *redeem_len is set to 0 and behaviour matches ss_scriptpubkey.
- * redeem_out must have room for SS_P2SH_P2WPKH_REDEEM_LEN bytes.
- */
-KERN_WARN_UNUSED_RESULT bool
-ss_scriptpubkey_with_redeem(ss_script_type_t script, uint32_t account,
-                            uint32_t chain, uint32_t index, bool is_testnet,
-                            uint8_t *spk_out, size_t *spk_len,
-                            uint8_t *redeem_out, size_t *redeem_len);
 
 /* One single-sig chain, m/purpose'/coin'/account'/chain, held as a public
  * key: each index then costs one public derivation instead of five private
@@ -102,20 +80,12 @@ KERN_WARN_UNUSED_RESULT bool ss_chain_open(ss_script_type_t script,
 KERN_WARN_UNUSED_RESULT bool ss_chain_scriptpubkey(const ss_chain_t *c,
                                                    uint32_t index, uint8_t *out,
                                                    size_t *out_len);
+/* Any address ss_chain_address writes, with its NUL. */
+#define SS_ADDRESS_MAX_LEN 75
 KERN_WARN_UNUSED_RESULT bool ss_chain_address(const ss_chain_t *c,
                                               uint32_t index, char *out,
                                               size_t out_len);
 void ss_chain_close(ss_chain_t *c);
-
-/* Maximum buffer size for ss_address output (covers all script types + null).
- */
-#define SS_ADDRESS_MAX_LEN 75
-
-KERN_WARN_UNUSED_RESULT bool ss_address(ss_script_type_t script,
-                                        uint32_t account, uint32_t chain,
-                                        uint32_t index, bool is_testnet,
-                                        char *address_out,
-                                        size_t address_out_len);
 
 /*
  * Inspects a parsed descriptor's outer script type (via canonicalisation)

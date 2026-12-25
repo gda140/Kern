@@ -537,7 +537,7 @@ static void load_now(lv_timer_t *timer) {
   }
   bool blinding_ok = secp_blind_refresh();
   (void)blinding_ok;
-  registry_init(is_testnet);
+  registry_init();
   finish_home(true);
 }
 

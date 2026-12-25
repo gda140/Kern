@@ -215,18 +215,6 @@ static ui_menu_t *loaded_menu = NULL;
 static void (*loaded_done_cb)(void) = NULL;
 static char loaded_session_id[REGISTRY_ID_MAX_LEN];
 
-static void loaded_finish(void) {
-  void (*done)(void) = loaded_done_cb;
-  loaded_done_cb = NULL;
-  if (done)
-    done();
-}
-
-static void loaded_finish_dialog_cb(void *user_data) {
-  (void)user_data;
-  loaded_finish();
-}
-
 static void loaded_destroy_menu(void) {
   if (loaded_menu) {
     ui_menu_destroy(loaded_menu);
@@ -234,8 +222,22 @@ static void loaded_destroy_menu(void) {
   }
 }
 
-static void loaded_session_only_cb(void) {
+// A lock's lv_obj_clean() would otherwise delete the menu under loaded_menu.
+static void loaded_cleanup(void) {
+  session_cleanup_unregister(loaded_cleanup);
   loaded_destroy_menu();
+  loaded_done_cb = NULL;
+}
+
+static void loaded_finish(void) {
+  void (*done)(void) = loaded_done_cb;
+  loaded_cleanup();
+  if (done)
+    done();
+}
+
+static void loaded_finish_dialog_cb(void *user_data) {
+  (void)user_data;
   loaded_finish();
 }
 
@@ -284,14 +286,14 @@ void descriptor_loader_show_loaded_menu(const char *session_id,
     return;
   }
   snprintf(loaded_session_id, sizeof(loaded_session_id), "%s", session_id);
-  loaded_menu = ui_menu_create(lv_screen_active(), "Descriptor Loaded",
-                               loaded_session_only_cb);
+  loaded_menu =
+      ui_menu_create(lv_screen_active(), "Descriptor Loaded", loaded_finish);
   if (!loaded_menu) {
     loaded_finish();
     return;
   }
-  ui_menu_add_entry(loaded_menu, "Keep for this session only",
-                    loaded_session_only_cb);
+  session_cleanup_register(loaded_cleanup);
+  ui_menu_add_entry(loaded_menu, "Keep for this session only", loaded_finish);
   ui_menu_add_entry_with_icon(loaded_menu, LV_SYMBOL_DRIVE, "Register",
                               loaded_register);
   ui_menu_show(loaded_menu);
@@ -329,7 +331,8 @@ static void info_confirm_respond(lv_event_t *e, bool confirmed) {
   if (!ctx)
     return;
   void (*proceed)(bool, void *) = ctx->proceed;
-  ui_delete_obj(&ctx->root);
+  // Not ui_delete_obj(): deleting root frees ctx (info_confirm_deleted).
+  lv_obj_del(ctx->root);
   if (proceed)
     proceed(confirmed, NULL);
 }
@@ -797,28 +800,14 @@ void descriptor_loader_process_string_watch_only(
   char *converted = multisig_setup_to_descriptor(descriptor_str);
   const char *to_process = converted ? converted : descriptor_str;
   char *unambiguous = descriptor_to_unambiguous(to_process);
-  const char *final = unambiguous ? unambiguous : to_process;
-
-  wallet_network_t net;
-  if (!descriptor_infer_network(final, &net)) {
-    if (validation_cb) {
-      descriptor_validation_outcome_t outcome = {.result =
-                                                     VALIDATION_PARSE_ERROR};
-      validation_cb(&outcome, user_data);
-    }
-    free(unambiguous);
-    free(converted);
-    return;
-  }
-
   // Test chain keys do not tell which chain: the Network setting does
-  if (net == WALLET_NETWORK_TESTNET &&
-      settings_get_network() == WALLET_NETWORK_REGTEST)
-    net = WALLET_NETWORK_REGTEST;
-  wallet_set_watch_only(net);
+  wallet_network_t test_network =
+      settings_get_network() == WALLET_NETWORK_REGTEST ? WALLET_NETWORK_REGTEST
+                                                       : WALLET_NETWORK_TESTNET;
   session_cleanup_register(descriptor_validation_cancel);
   descriptor_validate_and_load_watch_only(
-      final, net, validation_cb, descriptor_info_confirm_wrapper, user_data);
+      unambiguous ? unambiguous : to_process, test_network, validation_cb,
+      descriptor_info_confirm_wrapper, user_data);
   free(unambiguous);
   free(converted);
 }

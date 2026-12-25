@@ -8,11 +8,10 @@
 #include <wally_transaction.h>
 
 /* Locate the output a non_witness_utxo claims to fund, after checking that the
- * transaction really is the one this input spends. libwally applies the same
- * txid check when it signs any ECDSA or taproot key-path input that carries a
- * non_witness_utxo, though not for a taproot script path, and never on the
- * path that reports amounts, so the fee could be read off a fabricated
- * previous transaction that signing would later reject. */
+ * transaction really is the one this input spends. Since 1.7.0 libwally makes
+ * the same check when it parses or serializes a PSBT, so one read from outside
+ * cannot carry a fabricated previous transaction. The check stays: the amounts
+ * a review shows must not rest on that. */
 static const struct wally_tx_output *
 verified_prevout(const struct wally_psbt *psbt, size_t index,
                  const struct wally_tx *prev) {
@@ -76,12 +75,7 @@ psbt_input_amount_t psbt_get_input_amount(const struct wally_psbt *psbt,
 }
 
 void psbt_audit_input_amounts(const struct wally_psbt *psbt,
-                              psbt_amount_audit_t *out) {
-  psbt_audit_input_values(psbt, out, NULL);
-}
-
-void psbt_audit_input_values(const struct wally_psbt *psbt,
-                             psbt_amount_audit_t *out, uint64_t *values) {
+                              psbt_amount_audit_t *out, uint64_t *values) {
   if (!out)
     return;
 
@@ -149,36 +143,6 @@ bool psbt_fee_is_trusted_for_signing(const struct wally_psbt *psbt,
     any = true;
   }
   return any;
-}
-
-/* 21 million BTC. libwally already rejects a transaction whose outputs exceed
- * the supply, so this only backstops a total assembled some other way -- but
- * it is what keeps the sum below from silently wrapping. */
-#define PSBT_MAX_SATOSHI (21000000ull * WALLY_SATOSHI_PER_BTC)
-
-bool psbt_total_output_value(const struct wally_psbt *psbt, uint64_t *out) {
-  if (!psbt || !out)
-    return false;
-  *out = 0;
-
-  struct wally_tx *tx = psbt_tx_alloc(psbt);
-  if (!tx)
-    return false;
-
-  uint64_t total = 0;
-  bool ok = true;
-  for (size_t i = 0; i < tx->num_outputs && ok; i++) {
-    uint64_t value = tx->outputs[i].satoshi;
-    if (value > PSBT_MAX_SATOSHI || total > PSBT_MAX_SATOSHI - value)
-      ok = false;
-    else
-      total += value;
-  }
-  wally_tx_free(tx);
-
-  if (ok)
-    *out = total;
-  return ok;
 }
 
 struct wally_tx *psbt_tx_alloc(const struct wally_psbt *psbt) {

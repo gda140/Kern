@@ -11,6 +11,7 @@
 #include "../registry.h"
 #include "../storage.h"
 #include "../wallet.h"
+#include "descriptor_helpers.h"
 #include "esp_err.h"
 #include <bip138.h>
 #include <stdbool.h>
@@ -20,6 +21,7 @@
 #include <wally_address.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
+#include <wally_descriptor.h>
 
 static int tests_run = 0;
 static int tests_failed = 0;
@@ -195,7 +197,7 @@ static const char *TEST_MNEMONIC =
   "tpubDEPBvXvhta3pjVaKokqC3eeMQnszj9ehFaA2zD5nSdkaccwGAizu8jVB2NeSpvmP2P52M"  \
   "BoZvNCixqXRJnTyXx51FQzARR63tjxQSyP3Btw"
 
-/* Counts descriptor parses, to pin how often the boot scan parses a backup. */
+/* Counts descriptor parses, to pin how often a backup is parsed. */
 static int parse_calls;
 int __real_wally_descriptor_parse(const char *miniscript,
                                   const struct wally_map *vars_in,
@@ -230,7 +232,9 @@ static void test_common_account(void) {
 
   check("descriptor builds",
         build_wpkh("m/84'/0'/0'", descriptor, sizeof(descriptor)));
+  parse_calls = 0;
   check("encrypt", bip138_backup_encrypt(descriptor, NULL, &blob, &blob_len));
+  check("encrypting parses the descriptor once", parse_calls == 1);
   check("is container", bip138_is_container(blob, blob_len));
   check("parses", bip138_parse(blob, blob_len, &cont) == BIP138_OK);
   check("origin is stored as a recovery hint", cont.path_count == 1);
@@ -370,8 +374,11 @@ static void test_foreign_key(void) {
   uint8_t *blob = NULL;
   size_t blob_len = 0;
   char *recovered = NULL;
-  check("foreign descriptor encrypts",
+  parse_calls = 0;
+  check("other-network descriptor encrypts",
         bip138_backup_encrypt(descriptor, NULL, &blob, &blob_len));
+  check("other-network descriptor is parsed once per network",
+        parse_calls == 2);
   check("foreign backup cannot be decrypted",
         !bip138_backup_decrypt(blob, blob_len, &recovered, NULL, NULL));
   free(blob);
@@ -447,11 +454,11 @@ static void test_registry_persistence(void) {
   check("stored container opens with the loaded key",
         bip138_backup_decrypt(stub_files[0].data, stub_files[0].len, &recovered,
                               NULL, NULL) &&
-            registry_entry_is_descriptor(registry_get(0), recovered));
+            registry_entry_is_text(registry_get(0), recovered));
   free(recovered);
 
   parse_calls = 0;
-  registry_init(false);
+  registry_init();
   check("boot scan registers the stored descriptor",
         registry_count() == 1 && (entry = registry_get(0)) != NULL &&
             strcmp(entry->id, "ColdVault") == 0 && entry->persisted);
@@ -462,19 +469,19 @@ static void test_registry_persistence(void) {
                                "zoo wrong",
                                "", false) &&
             wallet_init(WALLET_NETWORK_MAINNET));
-  registry_init(false);
+  registry_init();
   check("boot scan skips a backup addressed to another seed",
         registry_count() == 0 && stub_files[0].present);
 
   check("original seed reloads",
         key_load_from_mnemonic(TEST_MNEMONIC, "", false) &&
             wallet_init(WALLET_NETWORK_MAINNET));
-  registry_init(false);
+  registry_init();
   check("boot scan finds it again", registry_count() == 1);
   check("session removal keeps the registered backup",
         registry_remove_at(0) && stub_deletes == 0 && registry_count() == 0 &&
             stub_files[0].present);
-  registry_init(false);
+  registry_init();
   check("session removal does not prevent automatic recovery",
         registry_count() == 1);
   check("de-registration deletes the file and the session entry",
@@ -482,7 +489,7 @@ static void test_registry_persistence(void) {
             stub_deletes == 1 &&
             strcmp(stub_last_deleted, "d_59e7365e4ef71a36.bip138") == 0 &&
             !stub_files[0].present);
-  registry_init(false);
+  registry_init();
   check("nothing left to load", registry_count() == 0);
 
   registry_clear();
@@ -494,9 +501,12 @@ static void test_registry_persistence(void) {
             registry_set_label("desc_abcdefgh", "Single-sig"));
   check("persist refuses an unknown session id",
         !registry_persist("nope", "Named") && stub_saves == 0);
+  parse_calls = 0;
   check("persist promotes the entry",
         registry_persist("desc_abcdefgh", "NamedVault") && stub_saves == 1 &&
             strcmp(stub_files[0].filename, "d_1f5724f29e21361c.bip138") == 0);
+  check("persist writes the loaded descriptor without parsing it again",
+        parse_calls == 0);
   entry = registry_find_by_id("NamedVault");
   check("entry is renamed, labelled and persisted",
         entry && entry->persisted && entry->loc == STORAGE_FLASH &&
@@ -504,11 +514,18 @@ static void test_registry_persistence(void) {
             !registry_find_by_id("desc_abcdefgh"));
   check("persist refuses an already persisted entry",
         !registry_persist("NamedVault", "Other") && stub_saves == 1);
+  char *canonical = NULL;
   check("promoted backup opens with the loaded key",
         bip138_backup_decrypt(stub_files[0].data, stub_files[0].len, &recovered,
                               NULL, NULL));
+  check("and holds the entry's descriptor",
+        entry && recovered &&
+            wally_descriptor_canonicalize(entry->desc, 0, &canonical) ==
+                WALLY_OK &&
+            strcmp(recovered, canonical) == 0);
+  wally_free_string(canonical);
   free(recovered);
-  registry_init(false);
+  registry_init();
   check("promoted entry survives a boot scan",
         registry_count() == 1 && registry_find_by_id("NamedVault") != NULL);
   check("second session entry adds",
@@ -527,8 +544,13 @@ static bool encrypt_items(const char *descriptor, const bip138_item *items,
                           size_t *blob_len) {
   uint8_t keys[BIP138_KEYS_MAX * 32];
   size_t count = 0;
-  if (!bip138_keys_from_descriptor(descriptor, WALLY_NETWORK_BITCOIN_MAINNET,
-                                   keys, NULL, BIP138_KEYS_MAX, &count))
+  struct wally_descriptor *desc = NULL;
+  bool have_keys =
+      wallet_descriptor_parse(descriptor, NULL, WALLY_NETWORK_BITCOIN_MAINNET,
+                              &desc) == WALLY_OK &&
+      bip138_keys_from_descriptor(desc, keys, NULL, BIP138_KEYS_MAX, &count);
+  wally_descriptor_free(desc);
+  if (!have_keys)
     return false;
   size_t pt_len = bip138_plaintext_size(items, n_items, 0);
   size_t cap =
@@ -653,7 +675,7 @@ static void test_approval_and_forgery(void) {
   stub_files[0].format = STORAGE_DESCRIPTOR_BIP138;
   snprintf(stub_files[0].filename, sizeof(stub_files[0].filename),
            "d_forged.bip138");
-  registry_init(false);
+  registry_init();
   check("boot scan ignores a backup without the approval mark",
         registry_count() == 0);
   recovered = NULL;
@@ -670,7 +692,7 @@ static void test_approval_and_forgery(void) {
       registry_add_from_string("confirmed", recovered, STORAGE_FLASH, false) &&
           registry_persist("confirmed", "Recovered"));
   free(recovered);
-  registry_init(false);
+  registry_init();
   check("confirmed replacement auto-loads on the next scan",
         registry_count() == 1 && registry_find_by_id("Recovered") != NULL);
   registry_clear();
@@ -720,7 +742,7 @@ static void test_rejected_count(void) {
                                     STORAGE_DESCRIPTOR_BIP138) == ESP_OK);
   free(blob);
   blob = NULL;
-  registry_init(false);
+  registry_init();
   check("an unapproved backup is not counted",
         registry_count() == 0 && registry_rejected_count() == 0);
 
@@ -729,12 +751,12 @@ static void test_rejected_count(void) {
             storage_save_descriptor(STORAGE_FLASH, "Forged", blob, blob_len,
                                     STORAGE_DESCRIPTOR_BIP138) == ESP_OK);
   free(blob);
-  registry_init(false);
+  registry_init();
   check("boot scan skips and counts a registration that fails validation",
         registry_count() == 0 && registry_rejected_count() == 1 &&
             stub_files[0].present);
   stub_storage_reset();
-  registry_init(false);
+  registry_init();
   check("the count resets on the next scan", registry_rejected_count() == 0);
 
   check("mainnet registration",
@@ -742,7 +764,7 @@ static void test_rejected_count(void) {
             registry_add_from_string("Main", descriptor, STORAGE_FLASH, true));
   check("switch to testnet",
         key_set_network(true) && wallet_init(WALLET_NETWORK_TESTNET));
-  registry_init(true);
+  registry_init();
   check("another network's registration is skipped but not counted",
         registry_count() == 0 && registry_rejected_count() == 0);
   check("same alias is free on testnet and registers independently",
@@ -755,7 +777,7 @@ static void test_rejected_count(void) {
             !registry_name_registered("Main"));
   check("switch back to mainnet",
         key_set_network(false) && wallet_init(WALLET_NETWORK_MAINNET));
-  registry_init(false);
+  registry_init();
   check("it loads again on its own network",
         registry_count() == 1 && registry_rejected_count() == 0 &&
             registry_find_by_id("Main") != NULL);
@@ -828,7 +850,7 @@ static void test_overwrite_and_duplicates(void) {
                                     STORAGE_DESCRIPTOR_BIP138) == ESP_OK);
   free(blob);
   registry_clear();
-  registry_init(false);
+  registry_init();
   check("boot scan loads flash only",
         registry_count() == 1 && registry_get(0)->loc == STORAGE_FLASH);
   check("de-registration by index deletes the right file",
@@ -866,7 +888,7 @@ static void test_deregister(void) {
         registry_deregister_at(0) && registry_count() == 0 &&
             !stub_files[0].present &&
             strcmp(stub_last_deleted, "d_a3d716e8b76d62ed.bip138") == 0);
-  registry_init(false);
+  registry_init();
   check("deleted registrations do not return on restart",
         registry_count() == 0);
   int deletes = stub_deletes;
@@ -898,7 +920,7 @@ static void test_aliases(void) {
         registry_add_from_string("Second", descriptor, STORAGE_FLASH, true) &&
             strcmp(stub_files[2].filename, "d_182e7623398229ec.bip138") == 0);
   registry_clear();
-  registry_init(false);
+  registry_init();
   check("both aliases of the descriptor load on restart",
         registry_count() == 2 && registry_find_by_id("Second") &&
             registry_find_by_id("Second")->persisted);
@@ -919,7 +941,7 @@ static void test_aliases(void) {
             storage_save_descriptor(STORAGE_FLASH, "Legacy", blob, blob_len,
                                     STORAGE_DESCRIPTOR_BIP138) == ESP_OK);
   free(blob);
-  registry_init(false);
+  registry_init();
   check("a backup without alias loads under its filename",
         registry_count() == 1 && registry_find_by_id("Legacy") &&
             registry_find_by_id("Legacy")->persisted);
@@ -964,14 +986,14 @@ static void test_unregister(void) {
         registry_count() == 1 && !registry_find_by_id("ColdVault") &&
             registry_find_by_id("Second") &&
             registry_find_by_id("Second")->persisted);
-  registry_init(false);
+  registry_init();
   check("after a restart only the other alias loads",
         registry_count() == 1 && !registry_find_by_id("ColdVault") &&
             registry_find_by_id("Second"));
   check("the other alias unregisters too",
         registry_unregister("Second") &&
             !stub_find(STORAGE_FLASH, "d_182e7623398229ec.bip138"));
-  registry_init(false);
+  registry_init();
   check("nothing returns after a restart", registry_count() == 0);
   registry_clear();
   stub_storage_reset();
@@ -1024,7 +1046,7 @@ static void test_two_seeds_one_alias(void) {
             stub_saves == 1 && registry_count() == 1);
 
   check("the second seed loads", load_seed(OTHER_MNEMONIC));
-  registry_init(false);
+  registry_init();
   check("the second seed does not load the first one's registration",
         registry_count() == 0 && registry_rejected_count() == 0);
   check("the alias is free for the second seed",
@@ -1037,27 +1059,27 @@ static void test_two_seeds_one_alias(void) {
         strcmp(file_a, file_b) != 0 &&
             strcmp(stub_files[0].filename, file_a) == 0);
 
-  registry_init(false);
+  registry_init();
   const registry_entry_t *entry = registry_find_by_id(SHARED_ALIAS);
   check("the second seed loads only its own on restart",
         registry_count() == 1 && entry && entry->persisted &&
             strcmp(entry->filename, file_b) == 0);
   check("the first seed reloads", load_seed(TEST_MNEMONIC));
-  registry_init(false);
+  registry_init();
   entry = registry_find_by_id(SHARED_ALIAS);
   check("the first seed loads only its own on restart",
         registry_count() == 1 && entry && entry->persisted &&
             strcmp(entry->filename, file_a) == 0);
 
   check("the second seed reloads", load_seed(OTHER_MNEMONIC));
-  registry_init(false);
+  registry_init();
   check("unregistering under the second seed deletes its file alone",
         registry_deregister_at(0) && stub_deletes == 1 &&
             strcmp(stub_last_deleted, file_b) == 0 &&
             stub_find(STORAGE_FLASH, file_a) &&
             !stub_find(STORAGE_FLASH, file_b));
   check("the first seed reloads", load_seed(TEST_MNEMONIC));
-  registry_init(false);
+  registry_init();
   check("the first seed still has its registration",
         registry_count() == 1 && registry_find_by_id(SHARED_ALIAS));
 
@@ -1070,7 +1092,7 @@ static void test_two_seeds_one_alias(void) {
                                     blob_len,
                                     STORAGE_DESCRIPTOR_BIP138) == ESP_OK);
   free(blob);
-  registry_init(false);
+  registry_init();
   check("it loads under its alias",
         registry_count() == 1 && registry_find_by_id(SHARED_ALIAS) &&
             registry_find_by_id(SHARED_ALIAS)->persisted);
@@ -1152,7 +1174,7 @@ static void test_many_origins(void) {
       registry_add_from_string("desc_many", many, STORAGE_FLASH, false);
   int persisted = session_added && registry_persist("desc_many", "Many");
   registry_clear();
-  registry_init(false);
+  registry_init();
   check("17-key backup survives registry restart",
         session_added && persisted && registry_count() == 1);
   registry_clear();

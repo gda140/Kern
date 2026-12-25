@@ -1,4 +1,5 @@
 #include "ss_whitelist.h"
+#include "descriptor_type.h"
 #include "key.h"
 #include "miniscript_policy.h"
 #include <stdio.h>
@@ -7,7 +8,7 @@
 #include <wally_bip32.h>
 #include <wally_core.h>
 #include <wally_crypto.h>
-#include <wally_descriptor.h> /* wally_descriptor_canonicalize, wally_descriptor_get_key_origin_path_str */
+#include <wally_descriptor.h> /* wally_descriptor_get_key_origin_path_str */
 
 bool ss_keypath_parse(const unsigned char *keypath_after_fp,
                       size_t keypath_len_after_fp, ss_keypath_t *out) {
@@ -98,84 +99,6 @@ static script_template_type_t ss_template_for_script(ss_script_type_t script) {
   return type;
 }
 
-static bool ss_derive_key(ss_script_type_t script, uint32_t account,
-                          uint32_t chain, uint32_t index, bool is_testnet,
-                          struct ext_key **key_out) {
-  uint32_t purpose = ss_purpose_for_script(script);
-  if (purpose == 0)
-    return false;
-
-  uint32_t path[] = {
-      BIP32_PATH_HARDENED | purpose,
-      BIP32_PATH_HARDENED | (is_testnet ? 1u : 0u),
-      BIP32_PATH_HARDENED | account,
-      chain,
-      index,
-  };
-
-  return key_get_derived_key_components(path, sizeof(path) / sizeof(path[0]),
-                                        key_out);
-}
-
-static bool ss_scriptpubkey_common(ss_script_type_t script, uint32_t account,
-                                   uint32_t chain, uint32_t index,
-                                   bool is_testnet, uint8_t *spk_out,
-                                   size_t *spk_len, uint8_t *redeem_out,
-                                   size_t *redeem_len) {
-  if (!spk_out || !spk_len)
-    return false;
-
-  struct ext_key *derived_key = NULL;
-  if (!ss_derive_key(script, account, chain, index, is_testnet, &derived_key))
-    return false;
-
-  bool ok = script_template_from_pubkey(
-      ss_template_for_script(script), derived_key->pub_key, EC_PUBLIC_KEY_LEN,
-      spk_out, spk_len, redeem_out, redeem_len);
-  bip32_key_free(derived_key);
-  return ok;
-}
-
-bool ss_scriptpubkey(ss_script_type_t script, uint32_t account, uint32_t chain,
-                     uint32_t index, bool is_testnet, uint8_t *out,
-                     size_t *out_len) {
-  return ss_scriptpubkey_common(script, account, chain, index, is_testnet, out,
-                                out_len, NULL, NULL);
-}
-
-bool ss_scriptpubkey_with_redeem(ss_script_type_t script, uint32_t account,
-                                 uint32_t chain, uint32_t index,
-                                 bool is_testnet, uint8_t *spk_out,
-                                 size_t *spk_len, uint8_t *redeem_out,
-                                 size_t *redeem_len) {
-  return ss_scriptpubkey_common(script, account, chain, index, is_testnet,
-                                spk_out, spk_len, redeem_out, redeem_len);
-}
-
-bool ss_address(ss_script_type_t script, uint32_t account, uint32_t chain,
-                uint32_t index, bool is_testnet, char *address_out,
-                size_t address_out_len) {
-  uint8_t spk[34];
-  size_t spk_len = 0;
-  if (!ss_scriptpubkey(script, account, chain, index, is_testnet, spk,
-                       &spk_len))
-    return false;
-
-  char *alloc = script_template_address_from_spk(spk, spk_len, is_testnet);
-  if (!alloc)
-    return false;
-
-  size_t len = strlen(alloc);
-  if (len + 1 > address_out_len) {
-    wally_free_string(alloc);
-    return false;
-  }
-
-  memcpy(address_out, alloc, len + 1);
-  wally_free_string(alloc);
-  return true;
-}
-
 bool ss_chain_open(ss_script_type_t script, uint32_t account, uint32_t chain,
                    bool is_testnet, ss_chain_t *out) {
   if (!out)
@@ -236,20 +159,9 @@ void ss_chain_close(ss_chain_t *c) {
 
 psb_result_t
 purpose_script_binding_check_soft(const struct wally_descriptor *desc) {
-  /* Step 1: Identify outer script type via canonical string */
-  char *canon = NULL;
-  if (wally_descriptor_canonicalize(desc, WALLY_MS_CANONICAL_NO_CHECKSUM,
-                                    &canon) != WALLY_OK)
+  descriptor_type_t type = DESCRIPTOR_TYPE_OTHER;
+  if (!descriptor_type_get(desc, &type))
     return PSB_NA;
-
-  bool is_pkh = (strncmp(canon, "pkh(", 4) == 0);
-  bool is_sh_wpkh = (strncmp(canon, "sh(wpkh(", 8) == 0);
-  bool is_wpkh = (strncmp(canon, "wpkh(", 5) == 0);
-  bool is_tr = (strncmp(canon, "tr(", 3) == 0);
-  bool is_wsh = (strncmp(canon, "wsh(", 4) == 0);
-  bool is_sh_wsh = (strncmp(canon, "sh(wsh(", 7) == 0);
-
-  wally_free_string(canon);
 
   /* The purpose↔script convention applies to single-sig and plain multisig.
    * A miniscript or taproot script-path policy binds the script to the policy
@@ -278,15 +190,17 @@ purpose_script_binding_check_soft(const struct wally_descriptor *desc) {
   /* Step 3: Apply purpose ↔ outer-script convention table */
   switch (purpose) {
   case 44:
-    return is_pkh ? PSB_OK : PSB_WARN;
+    return type == DESCRIPTOR_TYPE_PKH ? PSB_OK : PSB_WARN;
   case 48:
-    return (is_wsh || is_sh_wsh) ? PSB_OK : PSB_WARN;
+    return (type == DESCRIPTOR_TYPE_WSH || type == DESCRIPTOR_TYPE_SH_WSH)
+               ? PSB_OK
+               : PSB_WARN;
   case 49:
-    return is_sh_wpkh ? PSB_OK : PSB_WARN;
+    return type == DESCRIPTOR_TYPE_SH_WPKH ? PSB_OK : PSB_WARN;
   case 84:
-    return is_wpkh ? PSB_OK : PSB_WARN;
+    return type == DESCRIPTOR_TYPE_WPKH ? PSB_OK : PSB_WARN;
   case 86:
-    return is_tr ? PSB_OK : PSB_WARN;
+    return type == DESCRIPTOR_TYPE_TR ? PSB_OK : PSB_WARN;
   default:
     return PSB_NA;
   }

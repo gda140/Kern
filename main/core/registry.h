@@ -53,12 +53,10 @@ typedef struct {
   char label[REGISTRY_LABEL_MAX_LEN];
   storage_location_t loc;
   struct wally_descriptor *desc;
-  /* First own key: an xpub, MAX_KEYPATH_ORIGIN_DEPTH steps deep at most. */
+  /* First own key; SIZE_MAX when watch-only. */
   size_t my_key_index;
   size_t num_paths;
   registry_wrapper_t wrapper;
-  uint32_t origin_path[MAX_KEYPATH_ORIGIN_DEPTH];
-  size_t origin_path_len;
   /* Every own key, the first included, up to REGISTRY_MAX_OWN_KEYS. */
   registry_own_key_t own_keys[REGISTRY_MAX_OWN_KEYS];
   size_t num_own_keys;
@@ -91,13 +89,11 @@ KERN_WARN_UNUSED_RESULT bool registry_remove_at(size_t index);
 /* Deletes this entry's registered backup from flash and removes it from the
  * session. Failure leaves the entry intact. */
 KERN_WARN_UNUSED_RESULT bool registry_deregister_at(size_t index);
-KERN_WARN_UNUSED_RESULT bool
-registry_add_from_string(const char *id, const char *descriptor_str,
-                         storage_location_t loc, bool persist);
-/* Same for a descriptor descriptor_validate_keyed_parsed accepted: takes
- * ownership of `desc`, parsed for the wallet's network, whose first own key
- * (an xpub with a 1 to MAX_KEYPATH_ORIGIN_DEPTH step origin) is `key_index`.
- * Frees `desc` on failure. */
+/* Adds a session entry for a descriptor descriptor_validate_keyed_parsed
+ * accepted, persisting it when `persist`. Takes ownership of `desc`, parsed for
+ * the wallet's network, whose first own key (an xpub with a 1 to
+ * MAX_KEYPATH_ORIGIN_DEPTH step origin) is `key_index`. Frees `desc` on
+ * failure. */
 KERN_WARN_UNUSED_RESULT bool
 registry_add_parsed(const char *id, struct wally_descriptor *desc,
                     size_t key_index, storage_location_t loc, bool persist);
@@ -126,18 +122,18 @@ KERN_WARN_UNUSED_RESULT bool registry_name_registered(const char *name);
  * failure leaves the registration intact. */
 KERN_WARN_UNUSED_RESULT bool registry_unregister(const char *alias);
 
-/* True when `entry` pays the same scripts as `descriptor_str` (see
+/* True when `entry` pays the same scripts as `desc` (see
  * registry_session_has_duplicate_scripts). */
 KERN_WARN_UNUSED_RESULT bool
 registry_entry_is_descriptor(const registry_entry_t *entry,
-                             const char *descriptor_str);
+                             const struct wally_descriptor *desc);
 
 /* Watch-only (keyless) session add: registers a descriptor for address viewing
  * without requiring the loaded key's fingerprint to be present. `my_key_index`
- * is set to SIZE_MAX and the origin path is left empty. Never persisted. */
-KERN_WARN_UNUSED_RESULT bool registry_add_watch_only(const char *id,
-                                                     const char *descriptor_str,
-                                                     wallet_network_t network);
+ * is set to SIZE_MAX. Never persisted. Takes ownership of `desc`; frees it on
+ * failure. */
+KERN_WARN_UNUSED_RESULT bool
+registry_add_watch_only(const char *id, struct wally_descriptor *desc);
 
 /* Look up whether a descriptor paying the same scripts as `desc` is already
  * loaded in the in-memory session registry, and write its session id to
@@ -151,7 +147,7 @@ registry_session_has_duplicate_scripts(const struct wally_descriptor *desc,
 
 void registry_clear(void);
 /* Clears the session and registers every flash backup the loaded key opens. */
-void registry_init(bool is_testnet);
+void registry_init(void);
 /* Backups registered on this device that the last registry_init skipped
  * because they no longer pass keyed validation (other-network ones aside). */
 KERN_WARN_UNUSED_RESULT size_t registry_rejected_count(void);

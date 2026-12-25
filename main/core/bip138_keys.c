@@ -1,8 +1,5 @@
 #include "bip138_keys.h"
 #include "bip32_path.h"
-#include "wallet.h"
-#include <ctype.h>
-#include <stdlib.h>
 #include <string.h>
 #include <wally_bip32.h>
 #include <wally_core.h>
@@ -54,61 +51,30 @@ bool bip138_key_from_expression(const char *expr, uint8_t xonly_out[32]) {
   return xpub_to_xonly(xpub, xonly_out);
 }
 
-static bool parse_origin(const char *str, bip138_key_origin *origin) {
-  origin->depth = 0;
-  if (!str || !*str)
-    return true;
-  if (str[0] == 'm') {
-    if (str[1] != '/')
-      return false;
-    str += 2;
-  }
-  while (*str) {
-    if (!isdigit((unsigned char)*str) || origin->depth == BIP138_KEYS_MAX_DEPTH)
-      return false;
-    char *end = NULL;
-    unsigned long value = strtoul(str, &end, 10);
-    if (value >= BIP32_PATH_HARDENED)
-      return false;
-    if (*end == '\'' || *end == 'h') {
-      value |= BIP32_PATH_HARDENED;
-      end++;
-    }
-    origin->child[origin->depth++] = (uint32_t)value;
-    if (*end == '/')
-      end++;
-    else if (*end != '\0')
-      return false;
-    str = end;
-  }
-  return true;
-}
-
 static bool key_origin(const struct wally_descriptor *desc, size_t index,
                        bip138_key_origin *origin) {
   char *str = NULL;
+  origin->depth = 0;
   if (wally_descriptor_get_key_origin_path_str(desc, index, &str) != WALLY_OK)
     return false;
-  bool ok = parse_origin(str, origin);
+  bool ok = true;
+  if (str && str[0]) {
+    size_t depth = 0;
+    ok = bip32_path_parse(str, origin->child, &depth, BIP138_KEYS_MAX_DEPTH);
+    if (ok)
+      origin->depth = (uint8_t)depth;
+  }
   wally_free_string(str);
   return ok;
 }
 
-/* Parses a descriptor without private keys. */
-static struct wally_descriptor *parse_public(const char *descriptor,
-                                             uint32_t wally_network,
-                                             uint32_t *num_keys) {
-  struct wally_descriptor *desc = NULL;
+/* The number of key expressions; false for a descriptor with private keys. */
+static bool public_num_keys(const struct wally_descriptor *desc,
+                            uint32_t *num_keys) {
   uint32_t features = 0;
-  if (wallet_descriptor_parse(descriptor, NULL, wally_network, &desc) !=
-          WALLY_OK ||
-      wally_descriptor_get_num_keys(desc, num_keys) != WALLY_OK ||
-      wally_descriptor_get_features(desc, &features) != WALLY_OK ||
-      (features & WALLY_MS_IS_PRIVATE)) {
-    wally_descriptor_free(desc);
-    return NULL;
-  }
-  return desc;
+  return wally_descriptor_get_num_keys(desc, num_keys) == WALLY_OK &&
+         wally_descriptor_get_features(desc, &features) == WALLY_OK &&
+         !(features & WALLY_MS_IS_PRIVATE);
 }
 
 /* The recipient key of key expression `i`, if it has one. */
@@ -127,7 +93,7 @@ static bool recipient_key(const struct wally_descriptor *desc, size_t i,
   return ok;
 }
 
-bool bip138_keys_from_descriptor(const char *descriptor, uint32_t wally_network,
+bool bip138_keys_from_descriptor(const struct wally_descriptor *desc,
                                  uint8_t *keys_out,
                                  bip138_key_origin *origins_out,
                                  size_t max_keys, size_t *count_out) {
@@ -135,11 +101,8 @@ bool bip138_keys_from_descriptor(const char *descriptor, uint32_t wally_network,
   size_t count = 0;
   bool ok = true;
 
-  if (!descriptor || !keys_out || !count_out || max_keys == 0)
-    return false;
-  struct wally_descriptor *desc =
-      parse_public(descriptor, wally_network, &num_keys);
-  if (!desc)
+  if (!desc || !keys_out || !count_out || max_keys == 0 ||
+      !public_num_keys(desc, &num_keys))
     return false;
 
   for (size_t i = 0; ok && i < num_keys; i++) {
@@ -161,26 +124,20 @@ bool bip138_keys_from_descriptor(const char *descriptor, uint32_t wally_network,
       ok = key_origin(desc, i, &origins_out[count]);
     count++;
   }
-  wally_descriptor_free(desc);
   if (!ok || count == 0)
     return false;
   *count_out = count;
   return true;
 }
 
-bool bip138_origins_from_descriptor(const char *descriptor,
-                                    uint32_t wally_network,
+bool bip138_origins_from_descriptor(const struct wally_descriptor *desc,
                                     bip138_key_origin *origins_out,
                                     size_t max_origins, size_t *count_out) {
   uint32_t num_keys = 0;
   size_t count = 0;
   bool ok = true;
 
-  if (!descriptor || !origins_out || !count_out)
-    return false;
-  struct wally_descriptor *desc =
-      parse_public(descriptor, wally_network, &num_keys);
-  if (!desc)
+  if (!desc || !origins_out || !count_out || !public_num_keys(desc, &num_keys))
     return false;
 
   for (size_t i = 0; ok && i < num_keys; i++) {
@@ -204,7 +161,6 @@ bool bip138_origins_from_descriptor(const char *descriptor,
     }
     origins_out[count++] = origin;
   }
-  wally_descriptor_free(desc);
   if (!ok)
     return false;
   *count_out = count;

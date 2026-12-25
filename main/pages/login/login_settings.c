@@ -18,8 +18,6 @@
 
 // -- Top-level settings menu --
 static ui_menu_t *settings_menu = NULL;
-static lv_obj_t *settings_screen = NULL;
-static void (*return_callback)(void) = NULL;
 
 // -- Brightness detail page --
 static lv_obj_t *brightness_screen = NULL;
@@ -176,11 +174,6 @@ static void smartcard_cb(void) {
 }
 #endif
 
-static void settings_back_cb(void) {
-  if (return_callback)
-    return_callback();
-}
-
 // ── Public lifecycle ──
 
 void login_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
@@ -192,9 +185,7 @@ void login_settings_page_create(lv_obj_t *parent, void (*return_cb)(void)) {
   brightness_slider = NULL;
   brightness_label = NULL;
   screensaver_screen = NULL;
-  return_callback = return_cb;
-  settings_screen = theme_create_page_container(parent);
-  settings_menu = ui_menu_create(settings_screen, "Settings", settings_back_cb);
+  settings_menu = ui_menu_create(parent, "Settings", return_cb);
   ui_menu_add_entry(settings_menu, "Security", security_cb);
   ui_menu_add_entry(settings_menu, "Screen Brightness", brightness_cb);
   ui_menu_add_entry(settings_menu, "Screensaver", screensaver_cb);
@@ -219,6 +210,4 @@ void login_settings_page_destroy(void) {
     ui_menu_destroy(settings_menu);
     settings_menu = NULL;
   }
-  ui_delete_obj(&settings_screen);
-  return_callback = NULL;
 }

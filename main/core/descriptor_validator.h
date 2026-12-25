@@ -145,7 +145,7 @@ typedef void (*validation_id_loc_cb)(void (*proceed)(const char *id,
                                      void *user_data);
 
 // Validate a descriptor against the loaded key and load it into the session
-// registry. Runs the checks of descriptor_validate_keyed, then rejects a
+// registry. Runs the checks of descriptor_validate_keyed_parsed, then rejects a
 // session duplicate. On purpose/script binding mismatch, uses confirm_cb to
 // prompt the user (NULL = auto-decline). Then uses info_confirm_cb to show
 // descriptor info (NULL = auto-confirm). Calls callback with the result (async
@@ -167,26 +167,19 @@ void descriptor_validate_and_load_persistent(
     validation_info_confirm_cb info_confirm_cb, validation_id_loc_cb id_loc_cb,
     void *user_data);
 
-/* Infer a descriptor's network by trying to parse it as mainnet, then testnet.
- * Writes the network to *network_out and returns true on success; returns false
- * if the descriptor parses on neither (xpub keys parse only on mainnet, tpub
- * only on testnet, so the result is unambiguous for extended-key descriptors).
- * Testnet stands for regtest too, whose keys are the same.
- */
-KERN_WARN_UNUSED_RESULT bool
-descriptor_infer_network(const char *descriptor_str,
-                         wallet_network_t *network_out);
-
 /* Watch-only (keyless) variant of descriptor_validate_and_load: validates and
  * loads a descriptor for address viewing without a loaded master key, and
  * refuses (VALIDATION_INTERNAL_ERROR) while one is loaded. Skips the
  * fingerprint match and xpub verification; otherwise reuses
  * the same parse/script checks, the same "Load?" info dialog (info_confirm_cb),
- * and session dedup. The caller must have set the watch-only network first (via
- * wallet_set_watch_only). On confirm the descriptor is registered watch-only.
+ * and session dedup. On confirm the descriptor is registered and watch-only
+ * mode starts (wallet_set_watch_only); the caller leaves it with
+ * wallet_clear_watch_only. The network comes from the keys: mainnet when the
+ * descriptor parses there, else `test_network`, testnet or regtest, whose keys
+ * are the same.
  */
 void descriptor_validate_and_load_watch_only(
-    const char *descriptor_str, wallet_network_t network,
+    const char *descriptor_str, wallet_network_t test_network,
     validation_complete_cb callback, validation_info_confirm_cb info_confirm_cb,
     void *user_data);
 
@@ -201,11 +194,9 @@ void descriptor_validate_and_load_watch_only(
  * The first such key, which registry_add_parsed() records as the registry's
  * own key, must be an xpub 1 to MAX_KEYPATH_ORIGIN_DEPTH steps deep
  * (VALIDATION_UNSUPPORTED_KEY_ORIGIN otherwise). Requires a loaded key. On
- * success *key_index_out (optional) receives that first key's index. */
-KERN_WARN_UNUSED_RESULT descriptor_validation_result_t
-descriptor_validate_keyed(const char *descriptor_str, int *key_index_out);
-/* Same, handing the parsed descriptor over on success (free with
- * wally_descriptor_free, or pass it to registry_add_parsed). */
+ * success *key_index_out (optional) receives that first key's index and
+ * *descriptor_out the parsed descriptor (free with wally_descriptor_free, or
+ * pass it to registry_add_parsed). */
 KERN_WARN_UNUSED_RESULT descriptor_validation_result_t
 descriptor_validate_keyed_parsed(const char *descriptor_str,
                                  struct wally_descriptor **descriptor_out,
