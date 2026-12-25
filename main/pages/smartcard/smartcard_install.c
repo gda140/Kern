@@ -174,9 +174,12 @@ static void finished(void *user_data) {
 static void show_result(void) {
   if (result == GP_INSTALL_OK) {
     installed = true;
-    dialog_show_success("Seedkeeper installed",
-                        "Next, set the card up: choose its PIN.", finished,
-                        NULL);
+    dialog_show_success(
+        "Seedkeeper installed",
+        "Next, set the card up: choose its PIN.\n\nThe card manager still "
+        "uses factory default keys (40..4F); rotate them with "
+        "GlobalPlatformPro before storing real funds.",
+        finished, NULL);
     return;
   }
   clean_body();

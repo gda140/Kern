@@ -71,6 +71,7 @@ sec1210_err_t seedkeeper_session_open(void) {
   uint8_t raw[EC_PUBLIC_KEY_UNCOMPRESSED_LEN];
   uint8_t auth_pub[EC_PUBLIC_KEY_UNCOMPRESSED_LEN];
   uint8_t auth_x[32];
+  uint8_t x[32] = {0};
   uint8_t apdu[70];
   uint8_t resp[SEC1210_MAX_APDU];
   sec1210_err_t err = SEC1210_ERR_PROTO;
@@ -97,7 +98,6 @@ sec1210_err_t seedkeeper_session_open(void) {
     goto out;
   }
 
-  uint8_t x[32];
   const uint8_t *sig = NULL;
   size_t sig_len = 0;
   if (!seedkeeper_sc_parse_init(resp, resp_len, x, &sig, &sig_len) ||
@@ -148,6 +148,7 @@ out:
   secure_memzero(raw, sizeof(raw));
   secure_memzero(auth_pub, sizeof(auth_pub));
   secure_memzero(auth_x, sizeof(auth_x));
+  secure_memzero(x, sizeof(x));
   secure_memzero(apdu, sizeof(apdu));
   secure_memzero(resp, sizeof(resp));
   if (err != SEC1210_OK)
@@ -223,15 +224,27 @@ sec1210_err_t seedkeeper_session_transmit(const uint8_t *apdu, size_t apdu_len,
                                           uint8_t *sw2) {
   if (!session_open || !session_trusted || !apdu || !apdu_len)
     return SEC1210_ERR_ARG;
+  uint8_t prev_card[SEEDKEEPER_CARD_KEY_LEN];
+  memcpy(prev_card, session_card, sizeof(prev_card));
   sec1210_err_t err =
       transmit_once(apdu, apdu_len, resp, resp_cap, resp_len, sw1, sw2);
-  if (err != SEC1210_OK || !sw1 || !sw2 || !channel_status(*sw1, *sw2))
+  if (err != SEC1210_OK || !sw1 || !sw2 || !channel_status(*sw1, *sw2)) {
+    secure_memzero(prev_card, sizeof(prev_card));
     return err;
+  }
   err = seedkeeper_session_open();
-  if (err != SEC1210_OK)
+  if (err != SEC1210_OK) {
+    secure_memzero(prev_card, sizeof(prev_card));
     return err;
-  if (!session_trusted)
-    return SEC1210_ERR_ARG;
+  }
+  bool same_card =
+      session_trusted &&
+      secure_memcmp(session_card, prev_card, sizeof(prev_card)) == 0;
+  secure_memzero(prev_card, sizeof(prev_card));
+  if (!same_card) {
+    seedkeeper_session_close();
+    return SEC1210_ERR_CARD;
+  }
   return transmit_once(apdu, apdu_len, resp, resp_cap, resp_len, sw1, sw2);
 }
 

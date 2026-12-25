@@ -263,6 +263,7 @@ static void after_save(void) {
     dialog_show_error_timeout(note, entry_after_error, 0);
     return;
   }
+  forget_pass();
   show_note();
   reader_down();
 }

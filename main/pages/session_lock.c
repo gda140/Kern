@@ -3,6 +3,9 @@
 #include "session_lock.h"
 #include "../core/nvs_secure.h"
 #include "../core/pin.h"
+#if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
+#include "../core/seedkeeper_channel.h"
+#endif
 #include "../core/settings.h"
 #include "../core/wallet.h"
 #include "../ui/dialog.h"
@@ -137,6 +140,9 @@ void session_lock_now(void) {
   // Workers never call LVGL. Join them before deleting poll timers or buffers.
   worker_task_wait();
   session_cleanup_run();
+#if defined(CONFIG_KERN_BOARD_P4_PICO) && !defined(SIMULATOR)
+  seedkeeper_session_close();
+#endif
   wallet_unload();
   lv_obj_clean(lv_screen_active());
   ui_display_scrub();

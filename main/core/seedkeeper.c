@@ -276,7 +276,7 @@ size_t seedkeeper_secret_encode_descriptor(const char *text, uint8_t *out,
 
 bool seedkeeper_export_chunk(const uint8_t *buf, size_t len,
                              const uint8_t **chunk, size_t *chunk_len,
-                             bool *last) {
+                             const uint8_t **sig, size_t *sig_len, bool *last) {
   if (!buf || !chunk || !chunk_len || !last || len < 2)
     return false;
   size_t n = ((size_t)buf[0] << 8) | buf[1];
@@ -285,14 +285,22 @@ bool seedkeeper_export_chunk(const uint8_t *buf, size_t len,
   *chunk = buf + 2;
   *chunk_len = n;
   if (len == 2 + n) {
+    if (sig)
+      *sig = NULL;
+    if (sig_len)
+      *sig_len = 0;
     *last = false;
     return true;
   }
   if (len < 2 + n + 2)
     return false;
-  size_t sig = ((size_t)buf[2 + n] << 8) | buf[3 + n];
-  if (len < 2 + n + 2 + sig)
+  size_t s = ((size_t)buf[2 + n] << 8) | buf[3 + n];
+  if (s == 0 || len != 2 + n + 2 + s)
     return false;
+  if (sig)
+    *sig = buf + 2 + n + 2;
+  if (sig_len)
+    *sig_len = s;
   *last = true;
   return true;
 }

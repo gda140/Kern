@@ -21,6 +21,7 @@
 #include "../../core/secp_hardening.h"
 #include "../../core/seedkeeper.h"
 #include "../../core/seedkeeper_channel.h"
+#include "../../core/seedkeeper_recover.h"
 #include "../../core/settings.h"
 #include "../../core/wallet.h"
 #include "../../ui/dialog.h"
@@ -35,6 +36,7 @@
 #include "../login/login_settings.h"
 #include "../shared/descriptor_loader.h"
 #include "../shared/key_confirmation.h"
+#include "kern_wally.h"
 #include "sec1210.h"
 
 #include <freertos/FreeRTOS.h>
@@ -263,12 +265,17 @@ static void job_export(void) {
   uint16_t sid = secrets[export_index].id;
   uint8_t apdu[16];
   uint8_t resp[SEC1210_MAX_APDU];
+  uint8_t init_resp[128];
+  size_t init_len = 0;
   uint8_t secret[SECRET_MAX];
   size_t secret_len = 0;
   size_t resp_len = 0;
   uint8_t fingerprint[4] = {0};
+  uint8_t card_key[SEEDKEEPER_CARD_KEY_LEN] = {0};
   uint8_t secret_type = 0;
   uint8_t secret_subtype = 0;
+  const uint8_t *sig = NULL;
+  size_t sig_len = 0;
   bool have_header = false;
   bool last = false;
 
@@ -282,10 +289,14 @@ static void job_export(void) {
     goto out;
   }
   seedkeeper_header_t header;
-  if (!seedkeeper_header_parse(resp, resp_len, &header)) {
+  if (resp_len > sizeof(init_resp) ||
+      !seedkeeper_header_parse(resp, resp_len, &header) || header.id != sid ||
+      !seedkeeper_can_import(&header)) {
     snprintf(note, sizeof(note), "The card sent a bad secret header.");
     goto out;
   }
+  memcpy(init_resp, resp, resp_len);
+  init_len = resp_len;
   memcpy(fingerprint, header.fingerprint, 4);
   secret_type = header.type;
   secret_subtype = header.subtype;
@@ -305,7 +316,8 @@ static void job_export(void) {
     }
     const uint8_t *chunk = NULL;
     size_t chunk_len = 0;
-    if (!seedkeeper_export_chunk(resp, resp_len, &chunk, &chunk_len, &last) ||
+    if (!seedkeeper_export_chunk(resp, resp_len, &chunk, &chunk_len, &sig,
+                                 &sig_len, &last) ||
         secret_len + chunk_len > sizeof(secret)) {
       snprintf(note, sizeof(note), "The secret does not fit.");
       goto out;
@@ -316,6 +328,14 @@ static void job_export(void) {
   }
   if (!last || !have_header) {
     snprintf(note, sizeof(note), "The export stopped early.");
+    goto out;
+  }
+
+  if (!seedkeeper_session_card(card_key) ||
+      !seedkeeper_verify_export(card_key, init_resp, init_len, secret,
+                                secret_len, sig, sig_len)) {
+    snprintf(note, sizeof(note),
+             "Card signature does not match. The secret was not loaded.");
     goto out;
   }
 
@@ -349,7 +369,7 @@ static void job_export(void) {
   bool copied = false;
   if (form == SEEDKEEPER_SECRET_ENTROPY) {
     char *words = NULL;
-    if (bip39_mnemonic_from_bytes(NULL, material, material_len, &words) !=
+    if (kern_bip39_mnemonic_from_bytes(NULL, material, material_len, &words) !=
             WALLY_OK ||
         !words) {
       snprintf(note, sizeof(note), "Could not build the phrase.");
@@ -372,6 +392,8 @@ static void job_export(void) {
 
 out:
   secure_memzero(secret, sizeof(secret));
+  secure_memzero(init_resp, sizeof(init_resp));
+  secure_memzero(card_key, sizeof(card_key));
   secure_memzero(resp, sizeof(resp));
   secure_memzero(apdu, sizeof(apdu));
   secure_memzero(fingerprint, sizeof(fingerprint));

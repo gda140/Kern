@@ -137,9 +137,9 @@ static void return_from_key_confirmation_cb(void) {
   bip85_page_show();
 }
 
-static void load_btn_cb(lv_event_t *e) {
-  (void)e;
-  if (!child_mnemonic)
+static void replace_confirm_cb(bool confirmed, void *user_data) {
+  (void)user_data;
+  if (!confirmed || !child_mnemonic)
     return;
 
   bip85_page_hide();
@@ -147,6 +147,18 @@ static void load_btn_cb(lv_event_t *e) {
       lv_screen_active(), return_from_key_confirmation_cb,
       success_from_key_confirmation_cb, child_mnemonic, strlen(child_mnemonic));
   key_confirmation_page_show();
+}
+
+static void load_btn_cb(lv_event_t *e) {
+  (void)e;
+  if (!child_mnemonic)
+    return;
+
+  char child_fp[9];
+  if (!key_mnemonic_fingerprint_hex(child_mnemonic, child_fp))
+    strcpy(child_fp, "unknown");
+
+  key_confirmation_show_replace_dialog(child_fp, replace_confirm_cb, NULL);
 }
 
 /* The child words stay hidden until asked for: a screen that shows them

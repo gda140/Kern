@@ -169,12 +169,12 @@ bool seedkeeper_can_descriptor(const seedkeeper_header_t *header);
 
 /*
  * One plaintext-export chunk: chunk_size(2) || chunk || optional signature.
- * `last` is set when the signature trailer is present. `chunk` points into
- * `buf`.
+ * `last` is set when the signature trailer is present; `sig` and `sig_len`
+ * then receive the DER signature bytes. `chunk` and `sig` point into `buf`.
  */
 bool seedkeeper_export_chunk(const uint8_t *buf, size_t len,
                              const uint8_t **chunk, size_t *chunk_len,
-                             bool *last);
+                             const uint8_t **sig, size_t *sig_len, bool *last);
 
 typedef enum {
   SEEDKEEPER_SECRET_ENTROPY = 1,

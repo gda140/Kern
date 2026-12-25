@@ -6,8 +6,8 @@
  * are checked. The authentikey is the card's identity: until it is one of the
  * paired cards (seedkeeper_pairing.h), the session is open but untrusted and
  * seedkeeper_session_transmit refuses, so no PIN or secret reaches a card
- * the user has not paired. The authentikey signature on an exported secret
- * is not checked: the fingerprint is.
+ * the user has not paired. Exported secrets are also verified against the
+ * session's pinned authentikey signature (`seedkeeper_verify_export`).
  */
 
 #ifndef SEEDKEEPER_CHANNEL_H
@@ -35,7 +35,7 @@ seedkeeper_pair_result_t seedkeeper_session_pair(void);
 
 /* Encrypts `apdu`, sends it, and decrypts a 9000 body. Refuses with
  * SEC1210_ERR_ARG while the session is untrusted. On 9C20–9C23 the session is
- * opened once more and, if the card is still a paired one, the command is
+ * opened once more and, only if the same paired card answers, the command is
  * sent again. A wrong PIN
  * status is returned as-is and is not retried. */
 sec1210_err_t seedkeeper_session_transmit(const uint8_t *apdu, size_t apdu_len,

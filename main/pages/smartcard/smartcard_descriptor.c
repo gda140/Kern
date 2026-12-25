@@ -2,8 +2,9 @@
  * Load or save one Seedkeeper descriptor.
  *
  * The body is a 2-byte length and the UTF-8 text. It travels inside the
- * secure channel. A wrong PIN is sent once. The card's authentikey on the
- * export is not checked. The text is wiped when the page closes.
+ * secure channel. A wrong PIN is sent once. The card's authentikey signature
+ * on the export is verified against the paired card. The text is wiped when
+ * the page closes.
  */
 
 #include "smartcard_descriptor.h"
@@ -17,6 +18,7 @@
 
 #include "../../core/seedkeeper.h"
 #include "../../core/seedkeeper_channel.h"
+#include "../../core/seedkeeper_recover.h"
 #include "../../ui/dialog.h"
 #include "../../ui/input_helpers.h"
 #include "../../ui/menu.h"
@@ -237,10 +239,15 @@ static void job_export(void) {
   uint16_t sid = secrets[export_index].id;
   uint8_t apdu[16];
   uint8_t resp[SEC1210_MAX_APDU];
+  uint8_t init_resp[128];
+  size_t init_len = 0;
   uint8_t secret[SECRET_MAX];
   size_t secret_len = 0;
   size_t resp_len = 0;
   uint8_t fingerprint[4] = {0};
+  uint8_t card_key[SEEDKEEPER_CARD_KEY_LEN] = {0};
+  const uint8_t *sig = NULL;
+  size_t sig_len = 0;
   bool have_header = false;
   bool last = false;
 
@@ -254,10 +261,14 @@ static void job_export(void) {
     goto out;
   }
   seedkeeper_header_t header;
-  if (!seedkeeper_header_parse(resp, resp_len, &header)) {
+  if (resp_len > sizeof(init_resp) ||
+      !seedkeeper_header_parse(resp, resp_len, &header) || header.id != sid ||
+      !seedkeeper_can_descriptor(&header)) {
     snprintf(note, sizeof(note), "The card sent a bad secret header.");
     goto out;
   }
+  memcpy(init_resp, resp, resp_len);
+  init_len = resp_len;
   memcpy(fingerprint, header.fingerprint, 4);
   have_header = true;
   secure_memzero(&header, sizeof(header));
@@ -275,7 +286,8 @@ static void job_export(void) {
     }
     const uint8_t *chunk = NULL;
     size_t chunk_len = 0;
-    if (!seedkeeper_export_chunk(resp, resp_len, &chunk, &chunk_len, &last) ||
+    if (!seedkeeper_export_chunk(resp, resp_len, &chunk, &chunk_len, &sig,
+                                 &sig_len, &last) ||
         secret_len + chunk_len > sizeof(secret)) {
       snprintf(note, sizeof(note), "The descriptor does not fit.");
       goto out;
@@ -286,6 +298,14 @@ static void job_export(void) {
   }
   if (!last || !have_header) {
     snprintf(note, sizeof(note), "The export stopped early.");
+    goto out;
+  }
+
+  if (!seedkeeper_session_card(card_key) ||
+      !seedkeeper_verify_export(card_key, init_resp, init_len, secret,
+                                secret_len, sig, sig_len)) {
+    snprintf(note, sizeof(note),
+             "Card signature does not match. The descriptor was not loaded.");
     goto out;
   }
 
@@ -313,6 +333,8 @@ static void job_export(void) {
 
 out:
   secure_memzero(secret, sizeof(secret));
+  secure_memzero(init_resp, sizeof(init_resp));
+  secure_memzero(card_key, sizeof(card_key));
   secure_memzero(resp, sizeof(resp));
   secure_memzero(apdu, sizeof(apdu));
   secure_memzero(fingerprint, sizeof(fingerprint));
@@ -499,8 +521,7 @@ static void after_save(void) {
     return;
   }
   show_note(false);
-  if (!job_ok && io_err != SEC1210_OK)
-    reader_down();
+  reader_down();
 }
 
 static void poll_cb(lv_timer_t *timer) {

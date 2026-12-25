@@ -486,14 +486,26 @@ static void test_secret_decode(void) {
   const uint8_t chunk[] = {0x00, 0x02, 0xAA, 0xBB, 0x00, 0x01, 0xCC};
   const uint8_t *part = NULL;
   size_t part_len = 0;
+  const uint8_t *sig = NULL;
+  size_t sig_len = 0;
   bool last = false;
-  expect(
-      "export chunk last",
-      seedkeeper_export_chunk(chunk, sizeof(chunk), &part, &part_len, &last) &&
-          part_len == 2 && part[0] == 0xAA && last);
+  expect("export chunk last",
+         seedkeeper_export_chunk(chunk, sizeof(chunk), &part, &part_len, &sig,
+                                 &sig_len, &last) &&
+             part_len == 2 && part[0] == 0xAA && sig_len == 1 &&
+             sig[0] == 0xCC && last);
   expect("export chunk more",
-         seedkeeper_export_chunk(chunk, 4, &part, &part_len, &last) &&
-             part_len == 2 && !last);
+         seedkeeper_export_chunk(chunk, 4, &part, &part_len, &sig, &sig_len,
+                                 &last) &&
+             part_len == 2 && sig == NULL && sig_len == 0 && !last);
+  const uint8_t empty_sig[] = {0x00, 0x02, 0xAA, 0xBB, 0x00, 0x00};
+  expect("export chunk empty sig rejected",
+         !seedkeeper_export_chunk(empty_sig, sizeof(empty_sig), &part,
+                                  &part_len, &sig, &sig_len, &last));
+  const uint8_t trailing[] = {0x00, 0x02, 0xAA, 0xBB, 0x00, 0x01, 0xCC, 0xDD};
+  expect("export chunk trailing bytes rejected",
+         !seedkeeper_export_chunk(trailing, sizeof(trailing), &part, &part_len,
+                                  &sig, &sig_len, &last));
 
   uint8_t pin_apdu[9];
   expect("pin keeps leading zeros",

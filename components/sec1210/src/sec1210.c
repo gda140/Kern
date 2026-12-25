@@ -250,11 +250,13 @@ static sec1210_err_t exchange(const uint8_t *cmd, size_t cmd_len,
     wipe(raw, sizeof(raw));
     return err;
   }
-  if (raw_len < SEC1210_CCID_HEADER || (raw[7] & 0xC0) == 0x40) {
+  if (raw_len < SEC1210_CCID_HEADER || raw[6] != cmd[6]) {
     wipe(raw, sizeof(raw));
-    return (raw_len >= SEC1210_CCID_HEADER && (raw[7] & 0xC0) == 0x40)
-               ? SEC1210_ERR_CARD
-               : SEC1210_ERR_PROTO;
+    return SEC1210_ERR_PROTO;
+  }
+  if ((raw[7] & 0xC0) == 0x40) {
+    wipe(raw, sizeof(raw));
+    return SEC1210_ERR_CARD;
   }
   if (expect != 0 && raw[0] != expect) {
     wipe(raw, sizeof(raw));
