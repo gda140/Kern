@@ -237,9 +237,8 @@ sec1210_err_t seedkeeper_session_transmit(const uint8_t *apdu, size_t apdu_len,
     secure_memzero(prev_card, sizeof(prev_card));
     return err;
   }
-  bool same_card =
-      session_trusted &&
-      secure_memcmp(session_card, prev_card, sizeof(prev_card)) == 0;
+  bool same_card = session_trusted && secure_memcmp(session_card, prev_card,
+                                                    sizeof(prev_card)) == 0;
   secure_memzero(prev_card, sizeof(prev_card));
   if (!same_card) {
     seedkeeper_session_close();

@@ -178,7 +178,9 @@ static void show_result(void) {
         "Seedkeeper installed",
         "Next, set the card up: choose its PIN.\n\nThe card manager still "
         "uses factory default keys (40..4F); rotate them with "
-        "GlobalPlatformPro before storing real funds.",
+        "GlobalPlatformPro before storing real funds. Kern only knows the "
+        "default keys: after that it cannot install the applet on this card "
+        "again.",
         finished, NULL);
     return;
   }

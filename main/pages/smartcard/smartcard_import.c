@@ -290,9 +290,15 @@ static void job_export(void) {
   }
   seedkeeper_header_t header;
   if (resp_len > sizeof(init_resp) ||
-      !seedkeeper_header_parse(resp, resp_len, &header) || header.id != sid ||
+      !seedkeeper_header_parse(resp, resp_len, &header) ||
       !seedkeeper_can_import(&header)) {
     snprintf(note, sizeof(note), "The card sent a bad secret header.");
+    goto out;
+  }
+  if (!seedkeeper_header_same_secret(&secrets[export_index], &header)) {
+    snprintf(note, sizeof(note),
+             "The card sent another secret than the one picked. It was not "
+             "loaded.");
     goto out;
   }
   memcpy(init_resp, resp, resp_len);

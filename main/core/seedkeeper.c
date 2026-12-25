@@ -244,6 +244,16 @@ bool seedkeeper_can_descriptor(const seedkeeper_header_t *header) {
          header->export_rights == SEEDKEEPER_EXPORT_ALLOWED;
 }
 
+bool seedkeeper_header_same_secret(const seedkeeper_header_t *listed,
+                                   const seedkeeper_header_t *exported) {
+  return listed && exported && listed->id == exported->id &&
+         listed->type == exported->type &&
+         listed->subtype == exported->subtype &&
+         memcmp(listed->fingerprint, exported->fingerprint,
+                sizeof(listed->fingerprint)) == 0 &&
+         memcmp(listed->label, exported->label, sizeof(listed->label)) == 0;
+}
+
 seedkeeper_decode_t seedkeeper_descriptor_decode(const uint8_t *secret,
                                                  size_t len,
                                                  const uint8_t **text,

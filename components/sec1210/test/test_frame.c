@@ -152,6 +152,27 @@ static void test_seedkeeper(void) {
                        header.export_rights == SEEDKEEPER_EXPORT_ALLOWED &&
                        header.fingerprint[0] == 0xAA &&
                        strcmp(header.label, "main") == 0);
+  seedkeeper_header_t exported = header;
+  exported.nb_plain++;
+  expect("same secret, counter moved",
+         seedkeeper_header_same_secret(&header, &exported));
+  exported.label[0] = 'p';
+  expect("another label", !seedkeeper_header_same_secret(&header, &exported));
+  exported = header;
+  exported.id++;
+  expect("another id", !seedkeeper_header_same_secret(&header, &exported));
+  exported = header;
+  exported.type = SEEDKEEPER_TYPE_PASSWORD;
+  expect("another type", !seedkeeper_header_same_secret(&header, &exported));
+  exported = header;
+  exported.subtype ^= 1;
+  expect("another subtype", !seedkeeper_header_same_secret(&header, &exported));
+  exported = header;
+  exported.fingerprint[3] ^= 1;
+  expect("another fingerprint",
+         !seedkeeper_header_same_secret(&header, &exported));
+  expect("no listed header", !seedkeeper_header_same_secret(NULL, &header));
+
   hdr[14] = 80;
   expect("label too long", !seedkeeper_header_parse(hdr, sizeof(hdr), &header));
 

@@ -168,6 +168,15 @@ bool seedkeeper_can_delete(const seedkeeper_header_t *header);
 bool seedkeeper_can_descriptor(const seedkeeper_header_t *header);
 
 /*
+ * The header of an export names the secret picked from the list. List replies
+ * carry no MAC or signature, so a reader could show one secret's label with
+ * another's id; the export header is signed. Counters are not compared: the
+ * export itself moves them.
+ */
+bool seedkeeper_header_same_secret(const seedkeeper_header_t *listed,
+                                   const seedkeeper_header_t *exported);
+
+/*
  * One plaintext-export chunk: chunk_size(2) || chunk || optional signature.
  * `last` is set when the signature trailer is present; `sig` and `sig_len`
  * then receive the DER signature bytes. `chunk` and `sig` point into `buf`.

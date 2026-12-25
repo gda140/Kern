@@ -211,6 +211,7 @@ static void start_watch(void) {
 }
 
 static void pair_refused(void) {
+  forget_pass();
   snprintf(note, sizeof(note), "Card not paired. Its PIN was not sent.");
   io_err = SEC1210_OK;
   show_note();
@@ -249,6 +250,8 @@ static void after_pin(void) {
     return;
   }
   if (!job_ok) {
+    /* No retry from this note, so the typed secret has no further use. */
+    forget_pass();
     show_note();
     if (io_err != SEC1210_OK || (sw1 == 0x9C && sw2 == 0x0C))
       reader_down();
