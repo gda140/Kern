@@ -204,6 +204,7 @@ void pin_build_entry_state(const char *title_text) {
   // Text input: textarea + eye toggle + full keyboard
   ui_text_input_create(&pin_ctx.text_input, pin_ctx.page_screen, "", true,
                        pin_input_ready_cb);
+  ui_text_input_start_on_digits(&pin_ctx.text_input);
   pin_ctx.text_input_active = true;
 }
 

@@ -3,10 +3,16 @@
 #include "input_helpers.h"
 #include "../utils/secure_mem.h"
 #include "assets/icons.h"
+#include "pico_keyboard.h"
 #include "theme_widgets.h"
 #include <string.h>
 
-// Compact keyboard maps shared by all boards.
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+#define KB_EVENT_CB pico_keyboard_event_cb
+#else
+#define KB_EVENT_CB lv_keyboard_def_event_cb
+
+// Compact keyboard maps shared by all boards but the P4-Pico.
 // Trade fewer keys per row for wider touch targets.
 
 // Ctrl-map roles. CHECKED is what the theme renders as a filled action key:
@@ -83,6 +89,7 @@ static const lv_buttonmatrix_ctrl_t compact_kb_ctrl_letters_scan[] = {
     KB_CTRL_LETTERS, KB_SCAN, KB_ACTION};
 static const lv_buttonmatrix_ctrl_t compact_kb_ctrl_spec_scan[] = {
     KB_CTRL_SPEC, KB_SCAN, KB_ACTION};
+#endif
 
 // Corner buttons (back/power top-left, settings top-right) all share the
 // secondary grey style so they read as one consistent control class.
@@ -301,11 +308,11 @@ void ui_text_input_create(ui_text_input_t *input, lv_obj_t *parent,
   lv_group_add_obj(input->input_group, input->textarea);
   lv_group_focus_obj(input->textarea);
 
-  /* Keyboard on active screen: fill the space below the textarea, capped at
-   * screen width so tall displays keep a sane key aspect ratio */
+  /* Keyboard on active screen: fill the space below the textarea, capped so
+   * tall displays keep a sane key aspect ratio */
   int32_t kb_h = LV_VER_RES - (ta_y + ta_h + theme_default_padding());
-  if (kb_h > LV_HOR_RES)
-    kb_h = LV_HOR_RES;
+  if (kb_h > ui_text_input_max_keyboard_height())
+    kb_h = ui_text_input_max_keyboard_height();
   input->keyboard = lv_keyboard_create(lv_screen_active());
   lv_obj_set_size(input->keyboard, LV_HOR_RES, kb_h);
   lv_obj_align(input->keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -313,19 +320,42 @@ void ui_text_input_create(ui_text_input_t *input, lv_obj_t *parent,
   lv_keyboard_set_mode(input->keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
   lv_obj_add_event_cb(input->keyboard, ready_cb, LV_EVENT_READY, NULL);
 
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  lv_obj_remove_event_cb(input->keyboard, lv_keyboard_def_event_cb);
+  lv_obj_add_event_cb(input->keyboard, KB_EVENT_CB, LV_EVENT_VALUE_CHANGED,
+                      NULL);
+  pico_keyboard_set_maps(input->keyboard, false);
+#else
   lv_keyboard_set_map(input->keyboard, LV_KEYBOARD_MODE_TEXT_LOWER,
                       compact_kb_map_lc, compact_kb_ctrl_letters);
   lv_keyboard_set_map(input->keyboard, LV_KEYBOARD_MODE_TEXT_UPPER,
                       compact_kb_map_uc, compact_kb_ctrl_letters);
   lv_keyboard_set_map(input->keyboard, LV_KEYBOARD_MODE_SPECIAL,
                       compact_kb_map_spec, compact_kb_ctrl_spec);
+#endif
 
   theme_apply_btnmatrix_styles(input->keyboard);
   input->scan_cb = NULL;
   input->scan_user_data = NULL;
 }
 
-// Replaces LVGL's default key handler so the scan key reaches the page instead
+int32_t ui_text_input_max_keyboard_height(void) {
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  return LV_HOR_RES * 5 / 4; // a fifth row at the same key height
+#else
+  return LV_HOR_RES;
+#endif
+}
+
+void ui_text_input_start_on_digits(ui_text_input_t *input) {
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  lv_keyboard_set_mode(input->keyboard, LV_KEYBOARD_MODE_NUMBER);
+#else
+  (void)input;
+#endif
+}
+
+// Replaces the default key handler so the scan key reaches the page instead
 // of being typed into the textarea.
 static void scan_kb_event_cb(lv_event_t *e) {
   ui_text_input_t *input = lv_event_get_user_data(e);
@@ -337,7 +367,7 @@ static void scan_kb_event_cb(lv_event_t *e) {
       input->scan_cb(input->scan_user_data);
     return;
   }
-  lv_keyboard_def_event_cb(e);
+  KB_EVENT_CB(e);
 }
 
 void ui_text_input_enable_scan(ui_text_input_t *input,
@@ -346,15 +376,19 @@ void ui_text_input_enable_scan(ui_text_input_t *input,
     return;
   input->scan_cb = cb;
   input->scan_user_data = user_data;
-  lv_obj_remove_event_cb(input->keyboard, lv_keyboard_def_event_cb);
+  lv_obj_remove_event_cb(input->keyboard, KB_EVENT_CB);
   lv_obj_add_event_cb(input->keyboard, scan_kb_event_cb, LV_EVENT_VALUE_CHANGED,
                       input);
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  pico_keyboard_set_maps(input->keyboard, true);
+#else
   lv_keyboard_set_map(input->keyboard, LV_KEYBOARD_MODE_TEXT_LOWER,
                       compact_kb_map_lc_scan, compact_kb_ctrl_letters_scan);
   lv_keyboard_set_map(input->keyboard, LV_KEYBOARD_MODE_TEXT_UPPER,
                       compact_kb_map_uc_scan, compact_kb_ctrl_letters_scan);
   lv_keyboard_set_map(input->keyboard, LV_KEYBOARD_MODE_SPECIAL,
                       compact_kb_map_spec_scan, compact_kb_ctrl_spec_scan);
+#endif
 }
 
 void ui_text_input_show(ui_text_input_t *input) {

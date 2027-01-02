@@ -592,6 +592,7 @@ static void show_pin(void) {
   lv_obj_set_size(pin_host, LV_PCT(100), LV_PCT(100));
   ui_text_input_create(&pin_input, pin_host, "4 to 16 characters", true,
                        pin_ready);
+  ui_text_input_start_on_digits(&pin_input);
   lv_textarea_set_max_length(pin_input.textarea, SEEDKEEPER_PIN_MAX);
   if (back_btn)
     lv_obj_move_foreground(back_btn);

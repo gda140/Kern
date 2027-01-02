@@ -6,6 +6,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+#define KB_HEIGHT LV_PCT(67)
+#else
+#define KB_HEIGHT LV_PCT(50)
+#endif
+
+// The P4-Pico gives backspace and OK their own row, which widens z to m.
 static const char *kb_map[] = {"q",
                                "w",
                                "e",
@@ -34,6 +41,9 @@ static const char *kb_map[] = {"q",
                                "b",
                                "n",
                                "m",
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+                               "\n",
+#endif
                                LV_SYMBOL_BACKSPACE,
                                LV_SYMBOL_OK,
                                ""};
@@ -133,7 +143,7 @@ ui_keyboard_t *ui_keyboard_create(lv_obj_t *parent, const char *title,
 
   kb->btnmatrix = lv_buttonmatrix_create(parent);
   lv_buttonmatrix_set_map(kb->btnmatrix, kb_map);
-  lv_obj_set_size(kb->btnmatrix, LV_PCT(100), LV_PCT(50));
+  lv_obj_set_size(kb->btnmatrix, LV_PCT(100), KB_HEIGHT);
   lv_obj_align(kb->btnmatrix, LV_ALIGN_BOTTOM_MID, 0, 0);
   theme_apply_btnmatrix(kb->btnmatrix);
   theme_set_btnmatrix_action(kb->btnmatrix, 26);

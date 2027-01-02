@@ -482,6 +482,8 @@ static void show_entry(void) {
   bool is_label = entry == ENTER_LABEL;
   ui_text_input_create(&text_input, input_host, hints[entry], !is_label,
                        entry_ready);
+  if (entry == ENTER_PIN)
+    ui_text_input_start_on_digits(&text_input);
   lv_textarea_set_max_length(text_input.textarea,
                              entry == ENTER_PIN ? SEEDKEEPER_PIN_MAX
                              : is_label         ? SEEDKEEPER_LABEL_MAX

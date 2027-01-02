@@ -155,6 +155,7 @@ void pin_build_unlock_entry_state(void) {
 
   ui_text_input_create(&pin_ctx.text_input, pin_ctx.page_screen, "", true,
                        pin_input_ready_cb);
+  ui_text_input_start_on_digits(&pin_ctx.text_input);
   pin_ctx.text_input_active = true;
 
   // Anti-phishing row goes in a reserved band below the textarea
@@ -207,8 +208,8 @@ void pin_build_unlock_entry_state(void) {
                      lv_font_get_line_height(theme_font_small()) +
                      theme_default_padding();
     int32_t kb_h = LV_VER_RES - kb_top;
-    if (kb_h > LV_HOR_RES)
-      kb_h = LV_HOR_RES;
+    if (kb_h > ui_text_input_max_keyboard_height())
+      kb_h = ui_text_input_max_keyboard_height();
     lv_obj_set_size(pin_ctx.text_input.keyboard, LV_HOR_RES, kb_h);
     lv_obj_align(pin_ctx.text_input.keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
   }

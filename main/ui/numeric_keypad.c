@@ -33,6 +33,11 @@ static const char *NUMPAD_MAP[] = {"1",
                                    "0",
                                    LV_SYMBOL_OK,
                                    ""};
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+#define KEYPAD_WIDTH LV_PCT(100)
+#else
+#define KEYPAD_WIDTH LV_PCT(90)
+#endif
 // Button ids, not NUMPAD_MAP indices: LVGL does not count "\n" separators.
 #define KEY_IDX_BACKSPACE 9
 #define KEY_IDX_OK 11
@@ -211,7 +216,7 @@ void ui_numeric_keypad_open(ui_numeric_keypad_t **handle,
 
   keypad->numpad = lv_btnmatrix_create(keypad->container);
   lv_btnmatrix_set_map(keypad->numpad, NUMPAD_MAP);
-  lv_obj_set_size(keypad->numpad, LV_PCT(90), LV_PCT(60));
+  lv_obj_set_size(keypad->numpad, KEYPAD_WIDTH, LV_PCT(60));
   lv_obj_align(keypad->numpad, LV_ALIGN_BOTTOM_MID, 0, -pad);
   theme_apply_btnmatrix(keypad->numpad);
   theme_set_btnmatrix_action(keypad->numpad, KEY_IDX_BACKSPACE);

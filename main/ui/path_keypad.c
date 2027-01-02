@@ -26,10 +26,36 @@ struct ui_path_keypad_s {
   int input_len;
 };
 
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+#define KEYPAD_WIDTH LV_PCT(100)
+#define KEYPAD_HEIGHT LV_PCT(65)
+static const char *KEYPAD_MAP[] = {"1",
+                                   "2",
+                                   "3",
+                                   "\n",
+                                   "4",
+                                   "5",
+                                   "6",
+                                   "\n",
+                                   "7",
+                                   "8",
+                                   "9",
+                                   "\n",
+                                   "/",
+                                   "0",
+                                   "h",
+                                   "\n",
+                                   LV_SYMBOL_BACKSPACE,
+                                   LV_SYMBOL_OK,
+                                   ""};
+#else
+#define KEYPAD_WIDTH LV_PCT(90)
+#define KEYPAD_HEIGHT LV_PCT(60)
 static const char *KEYPAD_MAP[] = {
     "1",          "2",  "3", "/", "\n", "4", "5",  "6",
     "h",          "\n", "7", "8", "9",  "0", "\n", LV_SYMBOL_BACKSPACE,
     LV_SYMBOL_OK, ""};
+#endif
 #define KEY_IDX_BACKSPACE 12
 #define KEY_IDX_OK 13
 
@@ -204,7 +230,7 @@ void ui_path_keypad_open(ui_path_keypad_t **handle,
 
   keypad->keypad = lv_btnmatrix_create(keypad->container);
   lv_btnmatrix_set_map(keypad->keypad, KEYPAD_MAP);
-  lv_obj_set_size(keypad->keypad, LV_PCT(90), LV_PCT(60));
+  lv_obj_set_size(keypad->keypad, KEYPAD_WIDTH, KEYPAD_HEIGHT);
   lv_obj_align(keypad->keypad, LV_ALIGN_BOTTOM_MID, 0, -pad);
   theme_apply_btnmatrix(keypad->keypad);
   theme_set_btnmatrix_action(keypad->keypad, KEY_IDX_BACKSPACE);

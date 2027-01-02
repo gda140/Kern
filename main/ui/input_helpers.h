@@ -29,7 +29,13 @@ void ui_text_input_hide(ui_text_input_t *input);
 void ui_secure_clear_textarea(lv_obj_t *textarea);
 void ui_text_input_destroy(ui_text_input_t *input);
 
-// Adds a scan-QR key next to OK on all three text modes. The key only fires cb;
+// For PIN pages: opens on the P4-Pico's digit pad. No effect on other boards.
+void ui_text_input_start_on_digits(ui_text_input_t *input);
+
+// Upper bound for a page that resizes the keyboard.
+int32_t ui_text_input_max_keyboard_height(void);
+
+// Adds a scan-QR key next to OK on every keyboard page. The key only fires cb;
 // the caller runs the scanner and loads the text.
 void ui_text_input_enable_scan(ui_text_input_t *input,
                                ui_text_input_scan_cb_t cb, void *user_data);
