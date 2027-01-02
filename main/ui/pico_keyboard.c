@@ -45,12 +45,13 @@
   KEYS_8, KEYS_8, KEYS_8, 1, 1, SWITCH(1), SWITCH(1), SWITCH(1), 1, 1,         \
       REPEAT(1), REPEAT(2), 3, REPEAT(2)
 
-// What borders 0 is harmless when hit by mistake: OK would submit a partial PIN
-// and count as a failed attempt.
+// Digits, abc, 0 and backspace stay put. The last row is left, symbols, right,
+// then OK, so a cursor move cannot sit under 0.
 #define DIGITS                                                                 \
   "1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n", "abc", "0",   \
-      LV_SYMBOL_BACKSPACE, "\n", KEY_SYMBOLS
-#define DIGITS_CTRL KEYS_5, 1, 1, 1, 1, SWITCH(1), 1, REPEAT(1)
+      LV_SYMBOL_BACKSPACE, "\n", LV_SYMBOL_LEFT, KEY_SYMBOLS, LV_SYMBOL_RIGHT
+#define DIGITS_CTRL                                                            \
+  KEYS_5, 1, 1, 1, 1, SWITCH(1), 1, REPEAT(1), REPEAT(1), SWITCH(1), REPEAT(1)
 
 // With ',' and '.' on the letter pages, the two symbol pages complete printable
 // ASCII.
@@ -89,10 +90,9 @@ static const char *const symbols_2_scan[] = {SYMBOLS_2, END_SCAN};
 static const lv_buttonmatrix_ctrl_t letters_ctrl[] = {LETTERS_CTRL, ACTION(2)};
 static const lv_buttonmatrix_ctrl_t letters_ctrl_scan[] = {
     LETTERS_CTRL, SWITCH(2), ACTION(2)};
-static const lv_buttonmatrix_ctrl_t digits_ctrl[] = {DIGITS_CTRL, SWITCH(2),
-                                                     ACTION(1)};
-static const lv_buttonmatrix_ctrl_t digits_ctrl_scan[] = {
-    DIGITS_CTRL, SWITCH(1), SWITCH(1), ACTION(1)};
+static const lv_buttonmatrix_ctrl_t digits_ctrl[] = {DIGITS_CTRL, ACTION(1)};
+static const lv_buttonmatrix_ctrl_t digits_ctrl_scan[] = {DIGITS_CTRL,
+                                                          SWITCH(1), ACTION(1)};
 static const lv_buttonmatrix_ctrl_t symbols_ctrl[] = {SYMBOLS_CTRL, ACTION(1)};
 static const lv_buttonmatrix_ctrl_t symbols_ctrl_scan[] = {
     SYMBOLS_CTRL, SWITCH(1), ACTION(1)};
