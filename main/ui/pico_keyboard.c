@@ -2,7 +2,10 @@
 
 #ifdef CONFIG_KERN_BOARD_P4_PICO
 
+#include "../utils/secure_mem.h"
 #include "assets/icons.h"
+#include "theme.h"
+#include <stdlib.h>
 #include <string.h>
 
 // "abc" and "ABC" are the labels LVGL switches on by itself.
@@ -116,7 +119,137 @@ void pico_keyboard_set_maps(lv_obj_t *kb, bool scan) {
                         pages[i].ctrl[scan]);
 }
 
+// Letters, digits, then the two symbol pages. Capitals stay on the letter
+// page: swipe changes the page, and ABC still chooses the case.
+static const lv_keyboard_mode_t swipe_pages[] = {
+    LV_KEYBOARD_MODE_TEXT_LOWER, MODE_DIGITS, MODE_SYMBOLS_1, MODE_SYMBOLS_2};
+
+static lv_point_t swipe_origin;
+static bool swipe_moved;
+static bool swipe_ate_key;
+static bool swipe_upper;
+// Letter keys type on press, before a swipe can be recognised. Keep the text
+// from before that press and put it back if the touch becomes a swipe.
+static char *press_text;
+static size_t press_cap;
+static uint32_t press_cursor;
+
+static void wipe_press_text(void) {
+  if (press_text && press_cap)
+    secure_memzero(press_text, press_cap);
+}
+
+static void save_press_text(lv_obj_t *kb) {
+  lv_obj_t *ta = lv_keyboard_get_textarea(kb);
+  const char *text = ta ? lv_textarea_get_text(ta) : "";
+  size_t len = strlen(text) + 1;
+  if (len > press_cap) {
+    char *grown = realloc(press_text, len);
+    if (!grown)
+      return;
+    press_text = grown;
+    press_cap = len;
+  }
+  memcpy(press_text, text, len);
+  press_cursor = ta ? lv_textarea_get_cursor_pos(ta) : 0;
+}
+
+static void restore_press_text(lv_obj_t *kb) {
+  lv_obj_t *ta = lv_keyboard_get_textarea(kb);
+  if (!ta || !press_text)
+    return;
+  if (strcmp(lv_textarea_get_text(ta), press_text) != 0)
+    lv_textarea_set_text(ta, press_text);
+  lv_textarea_set_cursor_pos(ta, (int32_t)press_cursor);
+}
+
+static int swipe_page_index(lv_keyboard_mode_t mode) {
+  if (mode == LV_KEYBOARD_MODE_TEXT_UPPER)
+    return 0;
+  for (int i = 0; i < 4; i++)
+    if (swipe_pages[i] == mode)
+      return i;
+  return 0;
+}
+
+static void swipe_to(lv_obj_t *kb, int step) {
+  lv_keyboard_mode_t mode = lv_keyboard_get_mode(kb);
+  if (mode == LV_KEYBOARD_MODE_TEXT_UPPER)
+    swipe_upper = true;
+  else if (mode == LV_KEYBOARD_MODE_TEXT_LOWER)
+    swipe_upper = false;
+  int next = (swipe_page_index(mode) + step + 4) % 4;
+  lv_keyboard_mode_t dest = swipe_pages[next];
+  if (dest == LV_KEYBOARD_MODE_TEXT_LOWER && swipe_upper)
+    dest = LV_KEYBOARD_MODE_TEXT_UPPER;
+  lv_keyboard_set_mode(kb, dest);
+}
+
+static void swipe_cb(lv_event_t *e) {
+  lv_event_code_t code = lv_event_get_code(e);
+  lv_point_t p;
+  lv_indev_t *indev = lv_event_get_indev(e);
+  if (!indev)
+    return;
+  lv_indev_get_point(indev, &p);
+
+  if (code == LV_EVENT_PRESSED) {
+    swipe_origin = p;
+    swipe_moved = false;
+    swipe_ate_key = false;
+    save_press_text(lv_event_get_current_target(e));
+    return;
+  }
+
+  int32_t dx = p.x - swipe_origin.x;
+  int32_t dy = p.y - swipe_origin.y;
+  // Same slop as the rest of the UI: past this the touch is no longer a tap.
+  int32_t slop = theme_min_touch_size() / 6;
+  int32_t swipe_min = theme_min_touch_size() * 5 / 6;
+
+  if (code == LV_EVENT_PRESSING) {
+    if (LV_ABS(dx) > slop || LV_ABS(dy) > slop) {
+      swipe_moved = true;
+      // Set before release: the key event can arrive before RELEASED.
+      swipe_ate_key = true;
+    }
+    return;
+  }
+
+  if (code != LV_EVENT_RELEASED && code != LV_EVENT_PRESS_LOST)
+    return;
+  if (!swipe_moved) {
+    wipe_press_text();
+    return;
+  }
+
+  swipe_ate_key = true;
+  restore_press_text(lv_event_get_current_target(e));
+  wipe_press_text();
+  if (LV_ABS(dx) >= swipe_min && LV_ABS(dx) >= LV_ABS(dy))
+    swipe_to(lv_event_get_current_target(e), dx < 0 ? 1 : -1);
+}
+
+void pico_keyboard_enable_swipe(lv_obj_t *kb) {
+  lv_obj_remove_event_cb(kb, swipe_cb);
+  // Preprocess runs before the key types, so the saved text is the old one.
+  lv_obj_add_event_cb(kb, swipe_cb, LV_EVENT_PRESSED | LV_EVENT_PREPROCESS,
+                      NULL);
+  lv_obj_add_event_cb(kb, swipe_cb, LV_EVENT_PRESSING, NULL);
+  lv_obj_add_event_cb(kb, swipe_cb, LV_EVENT_RELEASED, NULL);
+  lv_obj_add_event_cb(kb, swipe_cb, LV_EVENT_PRESS_LOST, NULL);
+}
+
+bool pico_keyboard_swipe_ate_key(void) {
+  if (!swipe_ate_key)
+    return false;
+  swipe_ate_key = false;
+  return true;
+}
+
 void pico_keyboard_event_cb(lv_event_t *e) {
+  if (pico_keyboard_swipe_ate_key())
+    return;
   static const struct {
     const char *key;
     lv_keyboard_mode_t mode;

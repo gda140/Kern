@@ -333,6 +333,7 @@ void ui_text_input_create(ui_text_input_t *input, lv_obj_t *parent,
   lv_obj_add_event_cb(input->keyboard, KB_EVENT_CB, LV_EVENT_VALUE_CHANGED,
                       NULL);
   pico_keyboard_set_maps(input->keyboard, false);
+  pico_keyboard_enable_swipe(input->keyboard);
 #else
   lv_keyboard_set_map(input->keyboard, LV_KEYBOARD_MODE_TEXT_LOWER,
                       compact_kb_map_lc, compact_kb_ctrl_letters);
@@ -382,6 +383,10 @@ void ui_text_input_start_on_digits(ui_text_input_t *input) {
 // Replaces the default key handler so the scan key reaches the page instead
 // of being typed into the textarea.
 static void scan_kb_event_cb(lv_event_t *e) {
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  if (pico_keyboard_swipe_ate_key())
+    return;
+#endif
   ui_text_input_t *input = lv_event_get_user_data(e);
   lv_obj_t *kb = lv_event_get_current_target(e);
   const char *txt = lv_buttonmatrix_get_button_text(

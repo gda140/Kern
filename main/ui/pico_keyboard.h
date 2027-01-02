@@ -16,6 +16,14 @@ void pico_keyboard_set_maps(lv_obj_t *kb, bool scan);
 // pages.
 void pico_keyboard_event_cb(lv_event_t *e);
 
+// Left swipe opens the next page, right swipe the previous one. A swipe types
+// nothing. Page keys keep working.
+void pico_keyboard_enable_swipe(lv_obj_t *kb);
+
+// True when the touch now ending was a swipe. The caller must not type or
+// scan for that touch.
+bool pico_keyboard_swipe_ate_key(void);
+
 #endif
 
 #endif
