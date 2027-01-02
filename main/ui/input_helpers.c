@@ -350,6 +350,13 @@ int32_t ui_text_input_max_keyboard_height(void) {
 void ui_text_input_start_on_digits(ui_text_input_t *input) {
 #ifdef CONFIG_KERN_BOARD_P4_PICO
   lv_keyboard_set_mode(input->keyboard, LV_KEYBOARD_MODE_NUMBER);
+  // PIN pages share this call. A taller field and the medium font make the
+  // typed characters easier to read. Other text fields keep the compact size.
+  lv_obj_set_height(input->textarea, 80);
+  lv_obj_set_style_text_font(input->textarea, theme_font_medium(), 0);
+  if (input->eye_btn)
+    lv_obj_align_to(input->eye_btn, input->textarea, LV_ALIGN_OUT_RIGHT_MID, 5,
+                    0);
 #else
   (void)input;
 #endif
