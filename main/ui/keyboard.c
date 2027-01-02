@@ -7,21 +7,47 @@
 #include <string.h>
 
 #ifdef CONFIG_KERN_BOARD_P4_PICO
-#define KB_HEIGHT LV_PCT(67)
+#define KB_HEIGHT LV_PCT(78)
 #else
 #define KB_HEIGHT LV_PCT(50)
 #endif
 
 #ifdef CONFIG_KERN_BOARD_P4_PICO
-// Alphabetical, eight letters per row. y and z share the last row with
-// backspace and OK.
-static const char *kb_map[] = {
-    "a",          "b", "c",  "d", "e", "f",
-    "g",          "h", "\n", "i", "j", "k",
-    "l",          "m", "n",  "o", "p", "\n",
-    "q",          "r", "s",  "t", "u", "v",
-    "w",          "x", "\n", "y", "z", LV_SYMBOL_BACKSPACE,
-    LV_SYMBOL_OK, ""};
+// Alphabetical, eight letters per row. y and z have their own row so backspace
+// and OK stay the wide orange keys.
+static const char *kb_map[] = {"a",
+                               "b",
+                               "c",
+                               "d",
+                               "e",
+                               "f",
+                               "g",
+                               "h",
+                               "\n",
+                               "i",
+                               "j",
+                               "k",
+                               "l",
+                               "m",
+                               "n",
+                               "o",
+                               "p",
+                               "\n",
+                               "q",
+                               "r",
+                               "s",
+                               "t",
+                               "u",
+                               "v",
+                               "w",
+                               "x",
+                               "\n",
+                               "y",
+                               "z",
+                               "\n",
+                               LV_SYMBOL_BACKSPACE,
+                               LV_SYMBOL_OK,
+                               ""};
 
 static const char btn_to_char[] = {
     'a',     'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i',
@@ -163,6 +189,11 @@ ui_keyboard_t *ui_keyboard_create(lv_obj_t *parent, const char *title,
   theme_apply_btnmatrix(kb->btnmatrix);
   theme_set_btnmatrix_action(kb->btnmatrix, 26);
   theme_set_btnmatrix_action(kb->btnmatrix, 27);
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  // Set again after the map is laid out, so the orange fill is not lost.
+  theme_set_btnmatrix_action(kb->btnmatrix, 26);
+  theme_set_btnmatrix_action(kb->btnmatrix, 27);
+#endif
 
   // Center the input label in the gap between the title and the keypad so it
   // follows the screen geometry instead of a fixed pixel offset.
@@ -177,8 +208,10 @@ ui_keyboard_t *ui_keyboard_create(lv_obj_t *parent, const char *title,
   lv_obj_add_event_cb(kb->btnmatrix, kb_event_handler, LV_EVENT_VALUE_CHANGED,
                       kb);
   lv_buttonmatrix_set_selected_button(kb->btnmatrix, 0);
+#ifndef CONFIG_KERN_BOARD_P4_PICO
   lv_buttonmatrix_set_button_ctrl(kb->btnmatrix, 27,
                                   LV_BUTTONMATRIX_CTRL_DISABLED);
+#endif
 
   return kb;
 }
@@ -216,6 +249,11 @@ void ui_keyboard_set_key_enabled(ui_keyboard_t *kb, int key_index,
       lv_buttonmatrix_clear_button_ctrl(kb->btnmatrix, (uint32_t)btn_pos,
                                         LV_BUTTONMATRIX_CTRL_DISABLED);
     } else {
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+      // Keep the orange fill. The key handler still ignores a disabled key.
+      if (key_index == UI_KB_KEY_BACKSPACE || key_index == UI_KB_KEY_OK)
+        return;
+#endif
       lv_buttonmatrix_set_button_ctrl(kb->btnmatrix, (uint32_t)btn_pos,
                                       LV_BUTTONMATRIX_CTRL_DISABLED);
     }

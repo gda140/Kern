@@ -19,8 +19,8 @@ struct ui_numeric_keypad_s {
 };
 
 #ifdef CONFIG_KERN_BOARD_P4_PICO
-// Same places as the PIN digit pad: 0 and backspace on the fourth row, cursor
-// keys and OK on the last. The blank keys only keep those columns aligned.
+// Three columns, like the PIN pad: digits, then backspace, 0 and OK, then the
+// cursor keys. Every cell is a key.
 static const char *NUMPAD_MAP[] = {"1",
                                    "2",
                                    "3",
@@ -33,20 +33,19 @@ static const char *NUMPAD_MAP[] = {"1",
                                    "8",
                                    "9",
                                    "\n",
-                                   " ",
-                                   "0",
                                    LV_SYMBOL_BACKSPACE,
+                                   "0",
+                                   LV_SYMBOL_OK,
                                    "\n",
                                    LV_SYMBOL_LEFT,
-                                   " ",
                                    LV_SYMBOL_RIGHT,
                                    LV_SYMBOL_OK,
                                    ""};
 #define KEYPAD_WIDTH LV_PCT(100)
-#define KEY_IDX_BACKSPACE 11
-#define KEY_IDX_OK 15
-#define KEY_IDX_BLANK_A 9
-#define KEY_IDX_BLANK_B 13
+#define KEYPAD_HEIGHT LV_PCT(72)
+#define KEY_IDX_BACKSPACE 9
+#define KEY_IDX_OK 11
+#define KEY_IDX_OK_ARROW 14
 #else
 static const char *NUMPAD_MAP[] = {"1",
                                    "2",
@@ -65,6 +64,7 @@ static const char *NUMPAD_MAP[] = {"1",
                                    LV_SYMBOL_OK,
                                    ""};
 #define KEYPAD_WIDTH LV_PCT(90)
+#define KEYPAD_HEIGHT LV_PCT(60)
 // Button ids, not NUMPAD_MAP indices: LVGL does not count "\n" separators.
 #define KEY_IDX_BACKSPACE 9
 #define KEY_IDX_OK 11
@@ -109,11 +109,19 @@ static void update_numpad_buttons(ui_numeric_keypad_t *keypad) {
                               LV_BTNMATRIX_CTRL_DISABLED);
     lv_btnmatrix_set_btn_ctrl(keypad->numpad, KEY_IDX_OK,
                               LV_BTNMATRIX_CTRL_DISABLED);
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+    lv_btnmatrix_set_btn_ctrl(keypad->numpad, KEY_IDX_OK_ARROW,
+                              LV_BTNMATRIX_CTRL_DISABLED);
+#endif
   } else {
     lv_btnmatrix_clear_btn_ctrl(keypad->numpad, KEY_IDX_BACKSPACE,
                                 LV_BTNMATRIX_CTRL_DISABLED);
     lv_btnmatrix_clear_btn_ctrl(keypad->numpad, KEY_IDX_OK,
                                 LV_BTNMATRIX_CTRL_DISABLED);
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+    lv_btnmatrix_clear_btn_ctrl(keypad->numpad, KEY_IDX_OK_ARROW,
+                                LV_BTNMATRIX_CTRL_DISABLED);
+#endif
   }
 }
 
@@ -291,16 +299,13 @@ void ui_numeric_keypad_open(ui_numeric_keypad_t **handle,
 
   keypad->numpad = lv_btnmatrix_create(keypad->container);
   lv_btnmatrix_set_map(keypad->numpad, NUMPAD_MAP);
-  lv_obj_set_size(keypad->numpad, KEYPAD_WIDTH, LV_PCT(60));
+  lv_obj_set_size(keypad->numpad, KEYPAD_WIDTH, KEYPAD_HEIGHT);
   lv_obj_align(keypad->numpad, LV_ALIGN_BOTTOM_MID, 0, -pad);
   theme_apply_btnmatrix(keypad->numpad);
   theme_set_btnmatrix_action(keypad->numpad, KEY_IDX_BACKSPACE);
   theme_set_btnmatrix_action(keypad->numpad, KEY_IDX_OK);
 #ifdef CONFIG_KERN_BOARD_P4_PICO
-  lv_buttonmatrix_set_button_ctrl(keypad->numpad, KEY_IDX_BLANK_A,
-                                  LV_BUTTONMATRIX_CTRL_DISABLED);
-  lv_buttonmatrix_set_button_ctrl(keypad->numpad, KEY_IDX_BLANK_B,
-                                  LV_BUTTONMATRIX_CTRL_DISABLED);
+  theme_set_btnmatrix_action(keypad->numpad, KEY_IDX_OK_ARROW);
 #endif
   lv_obj_add_event_cb(keypad->numpad, numpad_event_cb, LV_EVENT_VALUE_CHANGED,
                       keypad);

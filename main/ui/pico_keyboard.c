@@ -156,17 +156,39 @@ void pico_keyboard_show_page(lv_obj_t *kb) {
     // The strip sits in the top padding, above the first key row.
     lv_obj_align(page_strip, LV_ALIGN_TOP_MID, 0, -40);
     lv_obj_set_flex_flow(page_strip, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(page_strip, LV_FLEX_ALIGN_SPACE_EVENLY,
+    lv_obj_set_flex_align(page_strip, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(page_strip, 8, 0);
     lv_obj_clear_flag(page_strip, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(page_strip, page_strip_deleted, LV_EVENT_DELETE, NULL);
     lv_obj_set_style_pad_top(kb, 44, 0);
+
+    lv_obj_t *hint_left = lv_label_create(page_strip);
+    lv_label_set_text(hint_left, LV_SYMBOL_LEFT);
+    lv_obj_set_style_text_font(hint_left, theme_font_small(), 0);
+    lv_obj_set_style_text_color(hint_left, lv_color_hex(0xA0A0A0), 0);
+    lv_obj_set_style_transform_scale(hint_left, 180, 0);
+
+    lv_obj_t *bar = lv_obj_create(page_strip);
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_size(bar, 600, 28);
+    lv_obj_set_style_pad_all(bar, 0, 0);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *hint_right = lv_label_create(page_strip);
+    lv_label_set_text(hint_right, LV_SYMBOL_RIGHT);
+    lv_obj_set_style_text_font(hint_right, theme_font_small(), 0);
+    lv_obj_set_style_text_color(hint_right, lv_color_hex(0xA0A0A0), 0);
+    lv_obj_set_style_transform_scale(hint_right, 180, 0);
+
     for (int i = 0; i < 4; i++) {
-      page_marks[i] = lv_obj_create(page_strip);
+      page_marks[i] = lv_obj_create(bar);
       lv_obj_remove_style_all(page_marks[i]);
       lv_obj_set_size(page_marks[i], 150, 28);
+      lv_obj_set_pos(page_marks[i], i * 150, 0);
       lv_obj_set_style_radius(page_marks[i], 0, 0);
       lv_obj_set_style_bg_opa(page_marks[i], LV_OPA_COVER, 0);
+      lv_obj_set_style_pad_all(page_marks[i], 0, 0);
       lv_obj_clear_flag(page_marks[i], LV_OBJ_FLAG_CLICKABLE);
       lv_obj_t *label = lv_label_create(page_marks[i]);
       lv_label_set_text(label, names[i]);
