@@ -12,6 +12,12 @@
 </p>
 
 <p align="center">
+  <img src="enclosures/p4_pico/kern-p4-pico-enclosure.png" alt="3D model of the Kern ESP32-P4-Pico enclosure" width="400">
+  <br>
+  <sub>3D-printable enclosure for this build: <a href="enclosures/p4_pico/kern-p4-pico-enclosure.3mf"><code>enclosures/p4_pico/kern-p4-pico-enclosure.3mf</code></a></sub>
+</p>
+
+<p align="center">
   <img src="branding/kern_logo_with_text_dark_bg.png" alt="Kern" width="400">
 </p>
 
