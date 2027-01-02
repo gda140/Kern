@@ -7,6 +7,11 @@
 > Build with `just build p4_pico` and flash that image only on a Pico. The Seedkeeper menus exist only in that build. Other Kern board targets still compile from this tree, but they are not tested here.
 
 <p align="center">
+  <img src="docs/images/kern-build-inside.jpg" alt="Kern internal build: ESP32-P4-Pico with camera and display in a red 3D-printed enclosure" width="400">
+  <img src="docs/images/kern-build-closed.jpg" alt="Kern assembled: closed red 3D-printed enclosure with the display" width="400">
+</p>
+
+<p align="center">
   <img src="branding/kern_logo_with_text_dark_bg.png" alt="Kern" width="400">
 </p>
 
