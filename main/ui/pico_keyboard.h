@@ -24,6 +24,9 @@ void pico_keyboard_enable_swipe(lv_obj_t *kb);
 // scan for that touch.
 bool pico_keyboard_swipe_ate_key(void);
 
+// Four flat page marks above the first key row. The active page is orange.
+void pico_keyboard_show_page(lv_obj_t *kb);
+
 #endif
 
 #endif

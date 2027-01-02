@@ -15,8 +15,39 @@ struct ui_numeric_keypad_s {
   lv_obj_t *input_label;
   char input_buf[12];
   int input_len;
+  int input_cursor;
 };
 
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+// Same places as the PIN digit pad: 0 and backspace on the fourth row, cursor
+// keys and OK on the last. The blank keys only keep those columns aligned.
+static const char *NUMPAD_MAP[] = {"1",
+                                   "2",
+                                   "3",
+                                   "\n",
+                                   "4",
+                                   "5",
+                                   "6",
+                                   "\n",
+                                   "7",
+                                   "8",
+                                   "9",
+                                   "\n",
+                                   " ",
+                                   "0",
+                                   LV_SYMBOL_BACKSPACE,
+                                   "\n",
+                                   LV_SYMBOL_LEFT,
+                                   " ",
+                                   LV_SYMBOL_RIGHT,
+                                   LV_SYMBOL_OK,
+                                   ""};
+#define KEYPAD_WIDTH LV_PCT(100)
+#define KEY_IDX_BACKSPACE 11
+#define KEY_IDX_OK 15
+#define KEY_IDX_BLANK_A 9
+#define KEY_IDX_BLANK_B 13
+#else
 static const char *NUMPAD_MAP[] = {"1",
                                    "2",
                                    "3",
@@ -33,14 +64,11 @@ static const char *NUMPAD_MAP[] = {"1",
                                    "0",
                                    LV_SYMBOL_OK,
                                    ""};
-#ifdef CONFIG_KERN_BOARD_P4_PICO
-#define KEYPAD_WIDTH LV_PCT(100)
-#else
 #define KEYPAD_WIDTH LV_PCT(90)
-#endif
 // Button ids, not NUMPAD_MAP indices: LVGL does not count "\n" separators.
 #define KEY_IDX_BACKSPACE 9
 #define KEY_IDX_OK 11
+#endif
 
 static uint8_t effective_max_digits(const ui_numeric_keypad_t *keypad) {
   uint8_t max_digits =
@@ -53,11 +81,21 @@ static void update_input_display(ui_numeric_keypad_t *keypad) {
   if (!keypad->input_label)
     return;
 
-  char display[14];
+  char display[16];
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  int n = 0;
+  for (int i = 0; i < keypad->input_cursor; i++)
+    display[n++] = keypad->input_buf[i];
+  display[n++] = '_';
+  for (int i = keypad->input_cursor; i < keypad->input_len; i++)
+    display[n++] = keypad->input_buf[i];
+  display[n] = '\0';
+#else
   if (keypad->input_len == 0)
     snprintf(display, sizeof(display), "_");
   else
     snprintf(display, sizeof(display), "%s_", keypad->input_buf);
+#endif
   lv_label_set_text(keypad->input_label, display);
 }
 
@@ -143,17 +181,52 @@ static void numpad_event_cb(lv_event_t *e) {
   if (strcmp(txt, LV_SYMBOL_OK) == 0) {
     submit_value(keypad);
   } else if (strcmp(txt, LV_SYMBOL_BACKSPACE) == 0) {
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+    if (keypad->input_cursor > 0) {
+      memmove(keypad->input_buf + keypad->input_cursor - 1,
+              keypad->input_buf + keypad->input_cursor,
+              (size_t)(keypad->input_len - keypad->input_cursor) + 1);
+      keypad->input_cursor--;
+      keypad->input_len--;
+      update_input_display(keypad);
+      update_numpad_buttons(keypad);
+    }
+#else
     if (keypad->input_len > 0) {
       keypad->input_len--;
       keypad->input_buf[keypad->input_len] = '\0';
       update_input_display(keypad);
       update_numpad_buttons(keypad);
     }
+#endif
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  } else if (strcmp(txt, LV_SYMBOL_LEFT) == 0) {
+    if (keypad->input_cursor > 0) {
+      keypad->input_cursor--;
+      update_input_display(keypad);
+    }
+  } else if (strcmp(txt, LV_SYMBOL_RIGHT) == 0) {
+    if (keypad->input_cursor < keypad->input_len) {
+      keypad->input_cursor++;
+      update_input_display(keypad);
+    }
+  } else if (txt[0] >= '0' && txt[0] <= '9' &&
+             keypad->input_len < effective_max_digits(keypad)) {
+    memmove(keypad->input_buf + keypad->input_cursor + 1,
+            keypad->input_buf + keypad->input_cursor,
+            (size_t)(keypad->input_len - keypad->input_cursor) + 1);
+    keypad->input_buf[keypad->input_cursor++] = txt[0];
+    keypad->input_len++;
+    update_input_display(keypad);
+    update_numpad_buttons(keypad);
+#endif
+#ifndef CONFIG_KERN_BOARD_P4_PICO
   } else if (keypad->input_len < effective_max_digits(keypad)) {
     keypad->input_buf[keypad->input_len++] = txt[0];
     keypad->input_buf[keypad->input_len] = '\0';
     update_input_display(keypad);
     update_numpad_buttons(keypad);
+#endif
   }
 }
 
@@ -162,6 +235,7 @@ static void seed_initial_value(ui_numeric_keypad_t *keypad) {
   if (initial < keypad->config.min_value) {
     keypad->input_buf[0] = '\0';
     keypad->input_len = 0;
+    keypad->input_cursor = 0;
     return;
   }
   if (initial > keypad->config.max_value)
@@ -177,6 +251,7 @@ static void seed_initial_value(ui_numeric_keypad_t *keypad) {
     keypad->input_buf[len] = '\0';
   }
   keypad->input_len = (int)len;
+  keypad->input_cursor = keypad->input_len;
 }
 
 void ui_numeric_keypad_open(ui_numeric_keypad_t **handle,
@@ -221,6 +296,12 @@ void ui_numeric_keypad_open(ui_numeric_keypad_t **handle,
   theme_apply_btnmatrix(keypad->numpad);
   theme_set_btnmatrix_action(keypad->numpad, KEY_IDX_BACKSPACE);
   theme_set_btnmatrix_action(keypad->numpad, KEY_IDX_OK);
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  lv_buttonmatrix_set_button_ctrl(keypad->numpad, KEY_IDX_BLANK_A,
+                                  LV_BUTTONMATRIX_CTRL_DISABLED);
+  lv_buttonmatrix_set_button_ctrl(keypad->numpad, KEY_IDX_BLANK_B,
+                                  LV_BUTTONMATRIX_CTRL_DISABLED);
+#endif
   lv_obj_add_event_cb(keypad->numpad, numpad_event_cb, LV_EVENT_VALUE_CHANGED,
                       keypad);
   update_numpad_buttons(keypad);

@@ -368,6 +368,7 @@ int32_t ui_text_input_max_keyboard_height(void) {
 void ui_text_input_start_on_digits(ui_text_input_t *input) {
 #ifdef CONFIG_KERN_BOARD_P4_PICO
   lv_keyboard_set_mode(input->keyboard, LV_KEYBOARD_MODE_NUMBER);
+  pico_keyboard_show_page(input->keyboard);
   // Same size as every other text field on this board. Set again so the PIN
   // field stays as it was validated.
   lv_obj_set_height(input->textarea, 80);

@@ -12,7 +12,24 @@
 #define KB_HEIGHT LV_PCT(50)
 #endif
 
-// The P4-Pico gives backspace and OK their own row, which widens z to m.
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+// Alphabetical, eight letters per row. y and z share the last row with
+// backspace and OK.
+static const char *kb_map[] = {
+    "a",          "b", "c",  "d", "e", "f",
+    "g",          "h", "\n", "i", "j", "k",
+    "l",          "m", "n",  "o", "p", "\n",
+    "q",          "r", "s",  "t", "u", "v",
+    "w",          "x", "\n", "y", "z", LV_SYMBOL_BACKSPACE,
+    LV_SYMBOL_OK, ""};
+
+static const char btn_to_char[] = {
+    'a',     'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i',
+    'j',     'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r',
+    's',     't', 'u', 'v', 'w', 'x', 'y', 'z', UI_KB_BACKSPACE,
+    UI_KB_OK};
+#else
+// Other boards keep QWERTY. Backspace and OK share the last letter row.
 static const char *kb_map[] = {"q",
                                "w",
                                "e",
@@ -41,9 +58,6 @@ static const char *kb_map[] = {"q",
                                "b",
                                "n",
                                "m",
-#ifdef CONFIG_KERN_BOARD_P4_PICO
-                               "\n",
-#endif
                                LV_SYMBOL_BACKSPACE,
                                LV_SYMBOL_OK,
                                ""};
@@ -53,6 +67,7 @@ static const char btn_to_char[] = {
     'p',     'a', 's', 'd', 'f', 'g', 'h', 'j', 'k',
     'l',     'z', 'x', 'c', 'v', 'b', 'n', 'm', UI_KB_BACKSPACE,
     UI_KB_OK};
+#endif
 
 #define BTN_COUNT (sizeof(btn_to_char) / sizeof((btn_to_char)[0]))
 

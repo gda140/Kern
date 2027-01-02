@@ -29,21 +29,21 @@
 #define ACTION(w) (LV_KEYBOARD_CTRL_BUTTON_FLAGS | (w))
 
 // Letters run in alphabetical order, eight per row. y and z sit on the command
-// row, immediately left of the shift key. Shift and backspace stay below the
-// letters.
+// row, immediately left of the shift key. Comma and period live on the symbol
+// pages, so backspace can take the rest of the command row.
 #define LETTERS_LC                                                             \
   "a", "b", "c", "d", "e", "f", "g", "h", "\n", "i", "j", "k", "l", "m", "n",  \
       "o", "p", "\n", "q", "r", "s", "t", "u", "v", "w", "x", "\n", "y", "z",  \
-      "ABC", KEY_DIGITS, KEY_SYMBOLS, ",", ".", LV_SYMBOL_BACKSPACE, "\n",     \
+      "ABC", KEY_DIGITS, KEY_SYMBOLS, LV_SYMBOL_BACKSPACE, "\n",               \
       LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT
 #define LETTERS_UC                                                             \
   "A", "B", "C", "D", "E", "F", "G", "H", "\n", "I", "J", "K", "L", "M", "N",  \
       "O", "P", "\n", "Q", "R", "S", "T", "U", "V", "W", "X", "\n", "Y", "Z",  \
-      "abc", KEY_DIGITS, KEY_SYMBOLS, ",", ".", LV_SYMBOL_BACKSPACE, "\n",     \
+      "abc", KEY_DIGITS, KEY_SYMBOLS, LV_SYMBOL_BACKSPACE, "\n",               \
       LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT
 #define LETTERS_CTRL                                                           \
-  KEYS_8, KEYS_8, KEYS_8, 1, 1, SWITCH(1), SWITCH(1), SWITCH(1), 1, 1,         \
-      REPEAT(1), REPEAT(2), 3, REPEAT(2)
+  KEYS_8, KEYS_8, KEYS_8, 1, 1, SWITCH(1), SWITCH(1), SWITCH(1), REPEAT(3),    \
+      REPEAT(2), 3, REPEAT(2)
 
 // Digits, abc, 0 and backspace stay put. The last row is left, symbols, right,
 // then OK, so a cursor move cannot sit under 0.
@@ -53,17 +53,20 @@
 #define DIGITS_CTRL                                                            \
   KEYS_5, 1, 1, 1, 1, SWITCH(1), 1, REPEAT(1), REPEAT(1), SWITCH(1), REPEAT(1)
 
-// With ',' and '.' on the letter pages, the two symbol pages complete printable
-// ASCII.
+// Comma and period sit on the first symbol page. Together the two symbol pages
+// still cover every printable ASCII character that is not a letter or a digit.
 #define SYMBOLS_1                                                              \
   "!", "?", "@", "#", "$", "\n", "%", "&", "*", "+", "=", "\n", "-", "_", "/", \
-      ":", ";", "\n", KEY_SYMBOLS_1, LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT,     \
-      LV_SYMBOL_BACKSPACE, "\n", "abc", KEY_DIGITS
+      ":", ";", ",", ".", "\n", KEY_SYMBOLS_1, LV_SYMBOL_LEFT, " ",            \
+      LV_SYMBOL_RIGHT, LV_SYMBOL_BACKSPACE, "\n", "abc", KEY_DIGITS
 #define SYMBOLS_2                                                              \
   "(", ")", "[", "]", "\\", "\n", "{", "}", "<", ">", "|", "\n", "\"", "'",    \
       "`", "^", "~", "\n", KEY_SYMBOLS_2, LV_SYMBOL_LEFT, " ",                 \
       LV_SYMBOL_RIGHT, LV_SYMBOL_BACKSPACE, "\n", "abc", KEY_DIGITS
 #define SYMBOLS_CTRL                                                           \
+  KEYS_5, KEYS_5, 1, 1, 1, 1, 1, 1, 1, SWITCH(1), REPEAT(1), 1, REPEAT(1),     \
+      REPEAT(1), SWITCH(1), SWITCH(1)
+#define SYMBOLS_2_CTRL                                                         \
   KEYS_5, KEYS_5, KEYS_5, SWITCH(1), REPEAT(1), 1, REPEAT(1), REPEAT(1),       \
       SWITCH(1), SWITCH(1)
 
@@ -96,6 +99,10 @@ static const lv_buttonmatrix_ctrl_t digits_ctrl_scan[] = {DIGITS_CTRL,
 static const lv_buttonmatrix_ctrl_t symbols_ctrl[] = {SYMBOLS_CTRL, ACTION(1)};
 static const lv_buttonmatrix_ctrl_t symbols_ctrl_scan[] = {
     SYMBOLS_CTRL, SWITCH(1), ACTION(1)};
+static const lv_buttonmatrix_ctrl_t symbols_2_ctrl[] = {SYMBOLS_2_CTRL,
+                                                        ACTION(1)};
+static const lv_buttonmatrix_ctrl_t symbols_2_ctrl_scan[] = {
+    SYMBOLS_2_CTRL, SWITCH(1), ACTION(1)};
 
 static const page_t pages[] = {
     {LV_KEYBOARD_MODE_TEXT_LOWER,
@@ -110,19 +117,73 @@ static const page_t pages[] = {
      {symbols_ctrl, symbols_ctrl_scan}},
     {MODE_SYMBOLS_2,
      {symbols_2, symbols_2_scan},
-     {symbols_ctrl, symbols_ctrl_scan}},
+     {symbols_2_ctrl, symbols_2_ctrl_scan}},
 };
 
 void pico_keyboard_set_maps(lv_obj_t *kb, bool scan) {
   for (size_t i = 0; i < sizeof(pages) / sizeof(pages[0]); i++)
     lv_keyboard_set_map(kb, pages[i].mode, pages[i].map[scan],
                         pages[i].ctrl[scan]);
+  pico_keyboard_show_page(kb);
 }
 
 // Letters, digits, then the two symbol pages. Capitals stay on the letter
 // page: swipe changes the page, and ABC still chooses the case.
 static const lv_keyboard_mode_t swipe_pages[] = {
     LV_KEYBOARD_MODE_TEXT_LOWER, MODE_DIGITS, MODE_SYMBOLS_1, MODE_SYMBOLS_2};
+
+static lv_obj_t *page_strip;
+static lv_obj_t *page_marks[4];
+
+static void page_strip_deleted(lv_event_t *e) {
+  if (lv_event_get_target(e) != page_strip)
+    return;
+  page_strip = NULL;
+  for (int i = 0; i < 4; i++)
+    page_marks[i] = NULL;
+}
+
+static int swipe_page_index(lv_keyboard_mode_t mode);
+
+void pico_keyboard_show_page(lv_obj_t *kb) {
+  static const char *const names[] = {"abc", "123", "1/2", "2/2"};
+  if (!kb)
+    return;
+  if (!page_strip) {
+    page_strip = lv_obj_create(kb);
+    lv_obj_remove_style_all(page_strip);
+    lv_obj_set_size(page_strip, LV_PCT(100), 36);
+    // The strip sits in the top padding, above the first key row.
+    lv_obj_align(page_strip, LV_ALIGN_TOP_MID, 0, -40);
+    lv_obj_set_flex_flow(page_strip, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(page_strip, LV_FLEX_ALIGN_SPACE_EVENLY,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_clear_flag(page_strip, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(page_strip, page_strip_deleted, LV_EVENT_DELETE, NULL);
+    lv_obj_set_style_pad_top(kb, 44, 0);
+    for (int i = 0; i < 4; i++) {
+      page_marks[i] = lv_obj_create(page_strip);
+      lv_obj_remove_style_all(page_marks[i]);
+      lv_obj_set_size(page_marks[i], 150, 28);
+      lv_obj_set_style_radius(page_marks[i], 0, 0);
+      lv_obj_set_style_bg_opa(page_marks[i], LV_OPA_COVER, 0);
+      lv_obj_clear_flag(page_marks[i], LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_t *label = lv_label_create(page_marks[i]);
+      lv_label_set_text(label, names[i]);
+      lv_obj_set_style_text_font(label, theme_font_small(), 0);
+      lv_obj_center(label);
+    }
+  }
+  int active = swipe_page_index(lv_keyboard_get_mode(kb));
+  for (int i = 0; i < 4; i++) {
+    bool on = i == active;
+    lv_obj_set_style_bg_color(page_marks[i],
+                              on ? highlight_color() : panel_color(), 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(page_marks[i], 0),
+                                on ? lv_color_white() : lv_color_hex(0xA0A0A0),
+                                0);
+  }
+}
 
 static lv_point_t swipe_origin;
 static bool swipe_moved;
@@ -183,6 +244,7 @@ static void swipe_to(lv_obj_t *kb, int step) {
   if (dest == LV_KEYBOARD_MODE_TEXT_LOWER && swipe_upper)
     dest = LV_KEYBOARD_MODE_TEXT_UPPER;
   lv_keyboard_set_mode(kb, dest);
+  pico_keyboard_show_page(kb);
 }
 
 static void swipe_cb(lv_event_t *e) {
@@ -265,10 +327,12 @@ void pico_keyboard_event_cb(lv_event_t *e) {
   for (size_t i = 0; txt && i < sizeof(switches) / sizeof(switches[0]); i++) {
     if (strcmp(txt, switches[i].key) == 0) {
       lv_keyboard_set_mode(kb, switches[i].mode);
+      pico_keyboard_show_page(kb);
       return;
     }
   }
   lv_keyboard_def_event_cb(e);
+  pico_keyboard_show_page(kb);
 }
 
 #endif
