@@ -258,7 +258,11 @@ void ui_text_input_create(ui_text_input_t *input, lv_obj_t *parent,
                           const char *placeholder, bool password_mode,
                           lv_event_cb_t ready_cb) {
   /* Textarea below the corner-button/title zone */
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  const int32_t ta_h = 80;
+#else
   const int32_t ta_h = 50;
+#endif
   const int32_t ta_y = theme_small_padding() + theme_corner_button_height() +
                        theme_default_padding();
   input->textarea = lv_textarea_create(parent);
@@ -272,7 +276,11 @@ void ui_text_input_create(ui_text_input_t *input, lv_obj_t *parent,
   lv_textarea_set_one_line(input->textarea, true);
   lv_textarea_set_password_mode(input->textarea, password_mode);
   lv_textarea_set_placeholder_text(input->textarea, placeholder);
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  lv_obj_set_style_text_font(input->textarea, theme_font_medium(), 0);
+#else
   lv_obj_set_style_text_font(input->textarea, theme_font_small(), 0);
+#endif
   lv_obj_set_style_bg_color(input->textarea, panel_color(), 0);
   lv_obj_set_style_text_color(input->textarea, primary_color(), 0);
   lv_obj_set_style_border_color(input->textarea, highlight_color(), 0);
@@ -337,6 +345,15 @@ void ui_text_input_create(ui_text_input_t *input, lv_obj_t *parent,
   theme_apply_btnmatrix_styles(input->keyboard);
   input->scan_cb = NULL;
   input->scan_user_data = NULL;
+
+#ifdef CONFIG_KERN_BOARD_P4_PICO
+  // A height set while the textarea is created is replaced by the font's own
+  // height. Apply the 80 px field once the keyboard exists.
+  lv_obj_set_height(input->textarea, 80);
+  if (input->eye_btn)
+    lv_obj_align_to(input->eye_btn, input->textarea, LV_ALIGN_OUT_RIGHT_MID, 5,
+                    0);
+#endif
 }
 
 int32_t ui_text_input_max_keyboard_height(void) {
@@ -350,8 +367,8 @@ int32_t ui_text_input_max_keyboard_height(void) {
 void ui_text_input_start_on_digits(ui_text_input_t *input) {
 #ifdef CONFIG_KERN_BOARD_P4_PICO
   lv_keyboard_set_mode(input->keyboard, LV_KEYBOARD_MODE_NUMBER);
-  // PIN pages share this call. A taller field and the medium font make the
-  // typed characters easier to read. Other text fields keep the compact size.
+  // Same size as every other text field on this board. Set again so the PIN
+  // field stays as it was validated.
   lv_obj_set_height(input->textarea, 80);
   lv_obj_set_style_text_font(input->textarea, theme_font_medium(), 0);
   if (input->eye_btn)
