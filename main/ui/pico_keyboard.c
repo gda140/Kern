@@ -19,26 +19,28 @@
 // backspace and the arrows repeat when held. The argument is the key's share of
 // its row.
 #define KEYS_5 1, 1, 1, 1, 1
+#define KEYS_8 1, 1, 1, 1, 1, 1, 1, 1
 #define SWITCH(w)                                                              \
   (LV_BUTTONMATRIX_CTRL_NO_REPEAT | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | (w))
 #define REPEAT(w) (LV_BUTTONMATRIX_CTRL_CHECKED | (w))
 #define ACTION(w) (LV_KEYBOARD_CTRL_BUTTON_FLAGS | (w))
 
-// Shift and backspace sit below the letters, not beside them, so the third
-// letter row has only seven keys to share the width.
+// Letters run in alphabetical order, eight per row. y and z sit on the command
+// row, immediately left of the shift key. Shift and backspace stay below the
+// letters.
 #define LETTERS_LC                                                             \
-  "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n", "a", "s", "d", "f",  \
-      "g", "h", "j", "k", "l", "\n", "z", "x", "c", "v", "b", "n", "m", "\n",  \
+  "a", "b", "c", "d", "e", "f", "g", "h", "\n", "i", "j", "k", "l", "m", "n",  \
+      "o", "p", "\n", "q", "r", "s", "t", "u", "v", "w", "x", "\n", "y", "z",  \
       "ABC", KEY_DIGITS, KEY_SYMBOLS, ",", ".", LV_SYMBOL_BACKSPACE, "\n",     \
       LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT
 #define LETTERS_UC                                                             \
-  "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n", "A", "S", "D", "F",  \
-      "G", "H", "J", "K", "L", "\n", "Z", "X", "C", "V", "B", "N", "M", "\n",  \
+  "A", "B", "C", "D", "E", "F", "G", "H", "\n", "I", "J", "K", "L", "M", "N",  \
+      "O", "P", "\n", "Q", "R", "S", "T", "U", "V", "W", "X", "\n", "Y", "Z",  \
       "abc", KEY_DIGITS, KEY_SYMBOLS, ",", ".", LV_SYMBOL_BACKSPACE, "\n",     \
       LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT
 #define LETTERS_CTRL                                                           \
-  KEYS_5, KEYS_5, KEYS_5, 1, 1, 1, 1, KEYS_5, 1, 1, SWITCH(1), SWITCH(1),      \
-      SWITCH(1), 1, 1, REPEAT(1), REPEAT(2), 3, REPEAT(2)
+  KEYS_8, KEYS_8, KEYS_8, 1, 1, SWITCH(1), SWITCH(1), SWITCH(1), 1, 1,         \
+      REPEAT(1), REPEAT(2), 3, REPEAT(2)
 
 // What borders 0 is harmless when hit by mistake: OK would submit a partial PIN
 // and count as a failed attempt.
