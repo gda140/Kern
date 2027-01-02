@@ -134,6 +134,7 @@ static const lv_keyboard_mode_t swipe_pages[] = {
 
 static lv_obj_t *page_strip;
 static lv_obj_t *page_marks[4];
+static lv_obj_t *page_hints[2];
 
 static void page_strip_deleted(lv_event_t *e) {
   if (lv_event_get_target(e) != page_strip)
@@ -141,6 +142,8 @@ static void page_strip_deleted(lv_event_t *e) {
   page_strip = NULL;
   for (int i = 0; i < 4; i++)
     page_marks[i] = NULL;
+  page_hints[0] = NULL;
+  page_hints[1] = NULL;
 }
 
 static int swipe_page_index(lv_keyboard_mode_t mode);
@@ -155,37 +158,36 @@ void pico_keyboard_show_page(lv_obj_t *kb) {
     lv_obj_set_size(page_strip, LV_PCT(100), 36);
     // The strip sits in the top padding, above the first key row.
     lv_obj_align(page_strip, LV_ALIGN_TOP_MID, 0, -40);
-    lv_obj_set_flex_flow(page_strip, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(page_strip, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(page_strip, 8, 0);
     lv_obj_clear_flag(page_strip, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(page_strip, page_strip_deleted, LV_EVENT_DELETE, NULL);
     lv_obj_set_style_pad_top(kb, 44, 0);
 
-    lv_obj_t *hint_left = lv_label_create(page_strip);
-    lv_label_set_text(hint_left, LV_SYMBOL_LEFT);
-    lv_obj_set_style_text_font(hint_left, theme_font_small(), 0);
-    lv_obj_set_style_text_color(hint_left, lv_color_hex(0xA0A0A0), 0);
-    lv_obj_set_style_transform_scale(hint_left, 180, 0);
-
-    lv_obj_t *bar = lv_obj_create(page_strip);
-    lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, 600, 28);
-    lv_obj_set_style_pad_all(bar, 0, 0);
-    lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
-
-    lv_obj_t *hint_right = lv_label_create(page_strip);
-    lv_label_set_text(hint_right, LV_SYMBOL_RIGHT);
-    lv_obj_set_style_text_font(hint_right, theme_font_small(), 0);
-    lv_obj_set_style_text_color(hint_right, lv_color_hex(0xA0A0A0), 0);
-    lv_obj_set_style_transform_scale(hint_right, 180, 0);
+    // One full line: a gray arrow cell, the four sections, then the other
+    // arrow. The cells touch.
+    const int32_t hint_w = 48;
+    const int32_t mark_w = (LV_HOR_RES - 2 * hint_w) / 4;
+    for (int i = 0; i < 2; i++) {
+      page_hints[i] = lv_obj_create(page_strip);
+      lv_obj_remove_style_all(page_hints[i]);
+      lv_obj_set_size(page_hints[i], hint_w, 28);
+      lv_obj_set_pos(page_hints[i], i == 0 ? 0 : LV_HOR_RES - hint_w, 4);
+      lv_obj_set_style_radius(page_hints[i], 0, 0);
+      lv_obj_set_style_bg_opa(page_hints[i], LV_OPA_COVER, 0);
+      lv_obj_set_style_bg_color(page_hints[i], panel_color(), 0);
+      lv_obj_clear_flag(page_hints[i], LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_t *hint = lv_label_create(page_hints[i]);
+      lv_label_set_text(hint, i == 0 ? LV_SYMBOL_LEFT : LV_SYMBOL_RIGHT);
+      lv_obj_set_style_text_font(hint, theme_font_small(), 0);
+      lv_obj_set_style_text_color(hint, lv_color_hex(0xA0A0A0), 0);
+      lv_obj_set_style_transform_scale(hint, 180, 0);
+      lv_obj_center(hint);
+    }
 
     for (int i = 0; i < 4; i++) {
-      page_marks[i] = lv_obj_create(bar);
+      page_marks[i] = lv_obj_create(page_strip);
       lv_obj_remove_style_all(page_marks[i]);
-      lv_obj_set_size(page_marks[i], 150, 28);
-      lv_obj_set_pos(page_marks[i], i * 150, 0);
+      lv_obj_set_size(page_marks[i], mark_w, 28);
+      lv_obj_set_pos(page_marks[i], hint_w + i * mark_w, 4);
       lv_obj_set_style_radius(page_marks[i], 0, 0);
       lv_obj_set_style_bg_opa(page_marks[i], LV_OPA_COVER, 0);
       lv_obj_set_style_pad_all(page_marks[i], 0, 0);
@@ -205,6 +207,8 @@ void pico_keyboard_show_page(lv_obj_t *kb) {
                                 on ? lv_color_white() : lv_color_hex(0xA0A0A0),
                                 0);
   }
+  for (int i = 0; i < 2; i++)
+    lv_obj_set_style_bg_color(page_hints[i], panel_color(), 0);
 }
 
 static lv_point_t swipe_origin;
